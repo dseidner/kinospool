@@ -6,7 +6,7 @@ where your clips already are, choose a moment from each day's clips, frame it an
 and joins them, with longer clips and your own music, into one finished video. Everything runs on your Mac: nothing is
 uploaded, and your clips are only ever read, never changed or moved.
 
-![Kinospool's month view, made from sample clips](docs/screenshot.png)
+![Picking one second from a day, letting Auto-pick fill the other five, and playing the finished month. Recorded with the sample clips, waits shortened](docs/demo.gif)
 
 You can try it without any footage of your own: it makes eight short sample clips. It needs a Mac with Apple Silicon and
 macOS 26 or later. See [Install and first run](#install-and-first-run).
