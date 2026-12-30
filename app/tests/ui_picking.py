@@ -92,6 +92,51 @@ class Picking(UI):
                          [("h_b.mov", 42, crop)], "Pick lost the suggested start or framing")
 
 
+class Snappy(UI):
+    """One click must stay one cheap step, however many clips the month has."""
+
+    def test_refresh_lays_the_page_out_a_fixed_number_of_times(self):
+        if self.safari:
+            self.skipTest("only Chrome counts its layouts")
+        cdp = self.context.new_cdp_session(self.page)
+        cdp.send("Performance.enable")
+
+        def styles(clips):
+            """Style passes in one refresh, with a suggestion on that many clips and a day button to change for each day."""
+            count = lambda: next(m["value"] for m in cdp.send("Performance.getMetrics")["metrics"] if m["name"] == "RecalcStyleCount")
+            self.page.evaluate("""n => {
+                const sg = { rank: 1, inFrame: 3, frames: 30, crop: { x: .5, y: .5, zoom: 1 }, scores: { overall: 1 } };
+                S.sug = { optedIn: true, results: {} }; S.showSug = true; S.sel = new Set(); refresh();
+                document.body.offsetWidth;
+                S.sug.results = Object.fromEntries([...S.clips.keys()].slice(0, n).map((k) => [k, [sg]]));
+                S.sel = new Set([...S.clips.keys()].slice(0, n));
+            }""", clips)
+            before = count()
+            self.page.evaluate("refresh()")
+            return count() - before
+        # The fewest of a few tries: a filmstrip that finishes loading meanwhile can only add a pass.
+        few, many = (min(styles(n) for _ in range(4)) for n in (1, 8))
+        expect(self.page.locator(".sgchip")).to_have_count(8)
+        self.assertLessEqual(many, few + 1, "Each clip added a style pass of its own")
+        self.assertLess(many, 8, "January has ten clips: this many passes means some are taken for each one")
+
+    def test_restored_clip_has_its_suggestions_in_place(self):
+        sg = {"rank": 1, "kind": "scored", "inFrame": 30, "frames": 30, "crop": {"x": 0.5, "y": 0.5, "zoom": 1}, "scores": {"overall": 1}}
+        status = {"optedIn": True, "running": False, "done": 1, "total": 1, "active": [], "failed": {}, "results": {"h_b.mov": [sg]}}
+        self.page.route(f"{self.url}/api/p/{B.PID}/suggest/{B.JAN}", lambda route: route.fulfill(json=status))
+        self.page.locator("#suggestBtn").click()
+        card = self.card("h_b.mov")   # the only clip of its day, so the whole day goes with it
+        chip = card.locator(".sgchip")
+        expect(chip).to_be_visible()
+        before = chip.get_attribute("style")
+        card.hover()
+        card.locator(".trashbtn").click()
+        expect(card).to_be_hidden()
+        self.key("Meta+z")
+        expect(chip).to_be_visible()
+        self.assertEqual(chip.get_attribute("style"), before, "The suggestion is not under its own second any more")
+
+
 class Reorder(UI):
     def drag_last_to_first(self):
         self.rows.last.locator(".grip").hover()

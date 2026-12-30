@@ -207,9 +207,10 @@ function renderSel() {
     card.classList.toggle('chosen', on);
     $('.selbox', card).setAttribute('aria-checked', String(on));
   }
-  for (const sec of $$('#days .day')) {
-    const b = $('.daysel', sec); if (!b) continue;
-    const names = $$('.clip', sec).filter((el) => el.offsetParent).map((el) => el.dataset.name);
+  // Which clips show is read for every day before any button changes, so the page is laid out once.
+  const days = $$('#days .day').map((sec) => ({ b: $('.daysel', sec), names: $$('.clip', sec).filter((el) => el.offsetParent).map((el) => el.dataset.name) }));
+  for (const { b, names } of days) {
+    if (!b) continue;
     const all = names.length > 0 && names.every((n) => S.sel.has(n));
     b.textContent = all ? 'Deselect day' : 'Select day';
     b.hidden = !names.length;

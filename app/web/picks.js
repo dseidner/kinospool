@@ -6,7 +6,9 @@ function refresh(opts = {}) {
   for (const p of picks) { if (!byClip.has(p.source)) byClip.set(p.source, []); byClip.get(p.source).push(p); }
   const T = target();
   const sel = T && T.mode !== 'full' ? T.pick : null;
-  // clip cards
+  // clip cards. Nothing in this loop may ask the browser for a size: it would lay the page out again for every card.
+  // What needs one is measured further down, for all of them at once.
+  const sugCards = [];
   markLongClips();
   for (const card of $$('.clip')) {
     const name = card.dataset.name;
@@ -46,7 +48,9 @@ function refresh(opts = {}) {
     for (const p of segs) mini.append(h('div', { class: 'mseg' + (p.id === 'cue' ? ' cue' : '') + (sel && p.id === sel.id ? ' sel' : ''),
       style: { left: `${tFrac(card, c, p.in) * 100}%`, width: `${(tFrac(card, c, p.in + p.frames / FPS) - tFrac(card, c, p.in)) * 100}%` } }));
     $('.mplay', mini).style.display = playingFull ? 'block' : 'none';
-    renderCardSuggestions(card, c, cued ? sel : null);
+    const sugs = sugsOf(name);
+    card.classList.toggle('has-sug', sugs.length > 0);
+    sugCards.push({ card, c, sugs, cue: cued ? sel : null, W: 0 });
   }
   // day headers + strip
   const dayPicks = new Map();
@@ -63,6 +67,9 @@ function refresh(opts = {}) {
       sec.classList.toggle('allhidden', all.length > 0 && cnt === 0);
     }
   }
+  // Only now: a day that just got a clip back is shown again by the loop above, and until then its rows have no width.
+  for (const x of sugCards) if (x.sugs.length) x.W = $('.sugrow', x.card).clientWidth;
+  for (const x of sugCards) renderCardSuggestions(x.card, x.c, x.sugs, x.cue, x.W);
   const nh = S.edits.hidden.filter((x) => S.clips.has(x)).length;
   const hc = $('#hiddenCount');
   if (hc) hc.textContent = nh ? `${nh} clip${nh > 1 ? 's' : ''} removed from the timeline` : 'No clips removed';

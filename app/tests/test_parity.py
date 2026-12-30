@@ -351,24 +351,25 @@ const card = {_dense: false, _meta: {times: [0]}, classList: {toggle() {}}};
 let sugs = [{inFrame: 0, frames: 30, rank: 1, crop: {x: 0.5, y: 0.5, zoom: 1}}], clicked;
 const sugsOf = () => sugs, cueAt = (c, t, cue) => { clicked = cue.crop; };
 ''' + sources + '''
+const draw = () => renderCardSuggestions(card, c, sugs, null, row.clientWidth);
 const badge = text(pickRow({id: 'p', in: 0, frames: 30, crop: {x: 0.5, y: 0.2, zoom: 1}}));
 const wholeBadge = text(pickRow({id: 'p', in: 0, frames: 30, crop: {x: 0.5, y: 0.2, zoom: 1}, fit: 'fit'}));
-renderCardSuggestions(card, c, null); const first = row.children[0];
-renderCardSuggestions(card, c, null); const reused = first === row.children[0];
+draw(); const first = row.children[0];
+draw(); const reused = first === row.children[0];
 sugs = [{...sugs[0], crop: {...sugs[0].crop, y: 0.2}}];
-renderCardSuggestions(card, c, null); row.children[0].attrs.onclick({stopPropagation() {}}); const vertical = clicked;
+draw(); row.children[0].attrs.onclick({stopPropagation() {}}); const vertical = clicked;
 sugs = [{...sugs[0], crop: {...sugs[0].crop, zoom: 2.5}}];
-renderCardSuggestions(card, c, null); row.children[0].attrs.onclick({stopPropagation() {}}); const zoom = clicked;
+draw(); row.children[0].attrs.onclick({stopPropagation() {}}); const zoom = clicked;
 showSugPop({getBoundingClientRect: () => ({left: 50, width: 100, top: 400})}, c, sugs[0]);
 // A chip sits under its own second of the filmstrip: four tiles over 4 s in a 400px row, a second from 2 s on.
 card._meta.times = [0, 1, 2, 3]; row.clientWidth = 400;
 sugs = [{...sugs[0], inFrame: 60}];
-renderCardSuggestions(card, c, null); const placed = row.children[0].attrs.style;
+draw(); const placed = row.children[0].attrs.style;
 // Two that are 1.5 s apart fit side by side there; in a 40px row their chips would touch, so they take two lanes.
 sugs = [{...sugs[0], inFrame: 60, rank: 1}, {...sugs[0], inFrame: 15, rank: 2}];
-renderCardSuggestions(card, c, null); const wide = row.children.map(x => [text(x), x.attrs.style.left, x.attrs.style.top]);
+draw(); const wide = row.children.map(x => [text(x), x.attrs.style.left, x.attrs.style.top]);
 row.clientWidth = 40;
-renderCardSuggestions(card, c, null); const narrow = row.children.map(x => [text(x), x.attrs.style.left, x.attrs.style.top]);
+draw(); const narrow = row.children.map(x => [text(x), x.attrs.style.left, x.attrs.style.top]);
 const back = [fracT(card, c, tFrac(card, c, 2.5)), fracT({...card, _dense: true}, c, 0.25)];
 console.log(JSON.stringify({badge, wholeBadge, reused, vertical, zoom, pop: text(pop), placed, wide, narrow, rowH: row.style.height, back}));
 '''

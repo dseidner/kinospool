@@ -99,12 +99,10 @@ for (const b of ['#ring', '#pfDays']) $(b).addEventListener('click', () => jumpT
 // tile contains the start. Clicking either cues the exact frame + crop.
 const sugsOf = (name) => (S.sug && S.showSug ? (S.sug.results?.[name] || []).filter((x) => !x.error) : []);
 
-function renderCardSuggestions(card, c, cue) {
+// W: how wide the card's row is, measured by refresh() (0 without suggestions).
+function renderCardSuggestions(card, c, sugs, cue, W) {
   const SG_MIN = 24, SG_H = 16, SG_GAP = 3;   // a chip is never narrower than its ✦ label; lanes are SG_H tall
-  const sugs = sugsOf(c.name);
   const row = $('.sugrow', card);
-  card.classList.toggle('has-sug', sugs.length > 0);
-  const W = sugs.length ? row.clientWidth : 0;
   const cueKey = cue && cue.sug ? `${cue.inFrame}` : '';
   const key = JSON.stringify(sugs) + '|' + card._dense + '|' + cueKey + '|' + W;
   if (card._sugKey === key) return;
