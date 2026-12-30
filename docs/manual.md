@@ -17,8 +17,11 @@ It runs on a Mac with Apple Silicon, macOS 26 or later. It needs:
 
 - Python 3.11 or later with Starlette, uvicorn and Pillow (listed in `pyproject.toml` at the top of the repository).
   From the repository's folder: `python3 -m venv .venv && .venv/bin/python -m pip install -e .`
+  The Python that comes with the command line tools is older; `brew install python` gives a newer one.
 - ffmpeg and ffprobe, built with VideoToolbox and x264: `brew install ffmpeg`.
 - Xcode or Command Line Tools with the macOS 26 SDK or newer, to compile the Swift helper on the first run: `xcode-select --install`.
+  To update an existing installation, use Software Update, or update Xcode and select it in Xcode Settings → Locations.
+  `xcrun --sdk macosx --show-sdk-version` prints the SDK version.
 
 `app/run.sh --check` looks at all of this and prints one line per item (the machine, the macOS version, ffmpeg, ffprobe,
 the encoders, the helper), with how to fix whatever is missing; it exits 2 if anything is. Two things are settled before
@@ -58,6 +61,10 @@ JSON requests are limited to 8 MiB (413). Invalid JSON and malformed edit lists 
 missing clips, send an explicit empty object. Music uploads stream separately. Only regular managed paths
 are served as media. Keep the data folder private and use trusted inputs.
 The first run compiles the Swift helper (`app/bin/osadav`) if it's missing, and shows the compiler's messages if that fails.
+
+The first time the app opens Documents, Downloads, the Desktop or an external drive, macOS asks whether Terminal (or
+whichever app you started it from) may. If you said no, turn it on in **System Settings → Privacy & Security → Files and
+Folders**, then scan again. If the data folder was blocked, restart the app.
 
 ## Using it
 
@@ -181,7 +188,7 @@ everything else is 409.
 first-run screen offers (`~/Movies/<name>`) and `"app"` in `GET /api/projects` all come from it. A project's own name
 is what its exports carry (the file's `title` tag) and what a new long-clip title starts as. Not named after the app,
 and unchanged if the name changes: the `osad` in file formats, the `OSAD_*` variables, `osadav`, the pointer file's
-folder and the browser's `localStorage` keys.
+folder and the browser's `localStorage` keys. Those come from the app's first name, OneSecondADay.
 
 **Projects in the top bar**: the open project's name, under the title, is a menu. It lists the projects (pick one to
 switch), then **New project…** (it starts empty and uses the same library; see the presets below) and
