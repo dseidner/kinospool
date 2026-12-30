@@ -95,6 +95,18 @@ class Picking(UI):
 class Snappy(UI):
     """One click must stay one cheap step, however many clips the month has."""
 
+    def test_pick_keeps_the_loaded_video(self):
+        self.cue("noaudio_f.mov", 0.4)
+        video = self.page.locator("#video")
+        expect(video).to_have_js_property("paused", False)
+        video.evaluate("v => { window.loads = 0; v.addEventListener('emptied', () => window.loads++); }")
+        self.pick()
+        expect(self.page.locator("#pPos")).to_have_text("#1 of 1")
+        expect(self.rows).to_have_class("sel")
+        self.assertEqual([p["inFrame"] for p in self.saved()], [12])
+        self.assertEqual(self.page.evaluate("window.loads"), 0, "Picking the second on show loaded its video again")
+        expect(video).to_have_js_property("paused", False)
+
     def test_refresh_lays_the_page_out_a_fixed_number_of_times(self):
         if self.safari:
             self.skipTest("only Chrome counts its layouts")

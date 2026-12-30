@@ -177,8 +177,8 @@ function addPick(clip, t, extra = {}) {
   const p = { id: 'p_' + Math.random().toString(36).slice(2, 10), source: clip.name, in: inFrame / FPS, inFrame, frames,
     crop: extra.crop || { x: 0.5, y: 0.5, zoom: 1 }, order: 0, note: extra.note || '' };
   setFit(p, extra.fit === 'fit');
-  mutate('add', () => insertPick(p), { reloadPreview: true });
-  select(p.id, { restart: false });
+  // Chosen in the same step, so the page is refreshed once and the preview keeps the video it has loaded.
+  mutate('add', () => { insertPick(p); S.selectedId = p.id; S.full = null; }, { reloadPreview: true });
 }
 
 function setIn(p, frame, tag = 'nudge') {
