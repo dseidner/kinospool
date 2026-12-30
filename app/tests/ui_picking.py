@@ -132,6 +132,16 @@ class Snappy(UI):
         self.assertLessEqual(many, few + 1, "Each clip added a style pass of its own")
         self.assertLess(many, 8, "January has ten clips: this many passes means some are taken for each one")
 
+    def test_quick_picks_are_undone_one_by_one(self):
+        self.page.evaluate("""() => {   // well inside the time in which other repeated changes count as one
+            cueAt(S.clips.get('v_a.mov'), 0.5); pickCue();
+            cueAt(S.clips.get('h_b.mov'), 0.5); pickCue();
+        }""")
+        expect(self.rows).to_have_count(2)
+        self.page.locator("#toast").get_by_role("button", name="Undo").click()
+        expect(self.rows).to_have_count(1)
+        self.assertEqual([p["source"] for p in self.saved()], ["v_a.mov"])
+
     def test_restored_clip_has_its_suggestions_in_place(self):
         sg = {"rank": 1, "kind": "scored", "inFrame": 30, "frames": 30, "crop": {"x": 0.5, "y": 0.5, "zoom": 1}, "scores": {"overall": 1}}
         status = {"optedIn": True, "running": False, "done": 1, "total": 1, "active": [], "failed": {}, "results": {"h_b.mov": [sg]}}

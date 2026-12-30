@@ -178,7 +178,8 @@ function addPick(clip, t, extra = {}) {
     crop: extra.crop || { x: 0.5, y: 0.5, zoom: 1 }, order: 0, note: extra.note || '' };
   setFit(p, extra.fit === 'fit');
   // Chosen in the same step, so the page is refreshed once and the preview keeps the video it has loaded.
-  mutate('add', () => { insertPick(p); S.selectedId = p.id; S.full = null; }, { reloadPreview: true });
+  // No tag: two quick picks are two undo steps, as each one's message offers to undo that pick.
+  mutate(null, () => { insertPick(p); S.selectedId = p.id; S.full = null; }, { reloadPreview: true });
 }
 
 function setIn(p, frame, tag = 'nudge') {
