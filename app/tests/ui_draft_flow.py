@@ -53,6 +53,16 @@ class DraftFlow(UI):
         self.assertEqual(self.saved(), self.mine)
         expect(self.bar).to_be_hidden()
 
+    def test_message_clears_the_bar(self):
+        self.fill()
+        self.key("Escape")
+        expect(self.month_bar).to_be_visible()
+        self.page.locator("#pickList li:not(.draft) .ptrash").click()
+        expect(self.toast).to_contain_text("Pick removed")
+        self.toast.evaluate("t => Promise.all(t.getAnimations().map((a) => a.finished))")
+        message, bar = self.toast.bounding_box(), self.month_bar.bounding_box()
+        self.assertLessEqual(message["y"] + message["height"], bar["y"], "The message covers the auto-picks bar")
+
     def test_take_back_the_rest_after_reviewing_some(self):
         self.fill()
         self.key("k")                                   # h_b is kept

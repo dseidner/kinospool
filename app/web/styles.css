@@ -987,7 +987,7 @@ body.selecting .toast { bottom: 78px; }
 /* in the month: at the foot of the clips, in sight wherever the page is scrolled */
 #draftBar { position: fixed; left: 0; right: var(--panel-w); bottom: 0; z-index: 14; padding: 9px 18px; border-bottom: 0; border-top: 1px solid var(--line);
   background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg2); }
-body:not(.culling):has(#draftBar:not([hidden])) .toast { bottom: 96px; }
+body.has-drafts:not(.culling) .toast { bottom: 96px; }
 body.selecting #draftBar { visibility: hidden; }   /* the selection's bar takes the same place */
 .draft-bar b { color: var(--text); }
 .hidden-shape { padding: 28px 0; }

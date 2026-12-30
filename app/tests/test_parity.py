@@ -6,7 +6,8 @@ is still checked against Python by the logic suite).
 The label is not among them any more: the browser shows the server's picture (label.png), and a test here asserts that
 no label geometry is left in web/."""
 from __future__ import annotations
-import json, re, shutil, subprocess, unittest
+import json, re, shutil, subprocess, tempfile, unittest
+from pathlib import Path
 
 from . import base as B
 from osad import config as C, media, year as Y
@@ -522,6 +523,28 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 })();
 ''')
         self.assertEqual(got, {"overlap": [True, True, 0], "afterRender": True, "plain": [False, False, 1, True], "guards": True})
+
+
+@unittest.skipUnless(NODE and (C.APP_DIR / "node_modules" / "eslint").is_dir(), "node or ESLint is not installed: the lint rule was not tried")
+class LintHas(B.Case):
+    def test_has_on_a_container_is_refused(self):
+        """app/check lint: :has() on what holds all the clips makes the browser restyle the page at every change."""
+        bad = ["body:not(.culling):has(#bar:not([hidden])) .toast", "html:has(.a)", ":root:has(.a)", "main:has(.a)", ".x #days:has(.a)",
+               ".culling:has(.a)", ".bar-on:has(.a)", "body:not(:has(.a))", ":is(body, .x):has(.a)", ":has(.a)", "body :has(.a)", ".ok, .day:has(.a)",
+               "section:has(.a) .b", "div:has(> .a)", "body:not(.x, :has(.a))", ".ok, :has(.a)"]
+        good = [".tile:has(.line) .tl", ".strip.away:not(:has(:focus-visible))", "body .panel:has(> .foot[inert])", ".btn:has(+ .btn:not([hidden]))",
+                ".daystrip:has(.a)", ".btn:not(body):has(.a)", "section.small:has(.a)",
+                ".strip:not(:hover, :has(.a))", ".tile:is( :has(.a) )", "/* body:has(.a) */ .x"]
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp) / "web"
+            web.mkdir()
+            (web / "index.html").write_text('<script src="/static/a.js"></script>')
+            (web / "a.js").write_text("document.body.classList.add('culling');\nconst root = document.documentElement;\nroot.classList.toggle('bar-on', true);\n")
+            (web / "styles.css").write_text("".join(f"{s} {{ top: 0; }}\n" for s in good + bad))
+            r = subprocess.run([NODE, str(C.APP_DIR / "lint.mjs")], cwd=tmp, capture_output=True, text=True)
+        lines = [int(m) for m in re.findall(r"^web/styles\.css:(\d+):\d+ .*has-on-container", r.stderr, re.M)]
+        self.assertEqual(lines, list(range(len(good) + 1, len(good) + len(bad) + 1)), r.stderr)
+        self.assertEqual(r.returncode, 1)
 
 
 class Wording(B.Case):

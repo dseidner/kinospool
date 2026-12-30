@@ -202,6 +202,7 @@ function renderDrafts() {
   };
   const key = n ? `${n}|${fresh ? fresh.ids.join() : ''}` : '';
   show($('#draftBar'), key, () => bar());
+  document.body.classList.toggle('has-drafts', !!key);   // lifts the toast above it. Not body:has(): that restyles every clip on each change
   const fill = daysToFill().length;
   $('#draftMonth').hidden = $('#peAuto').hidden = !fill;
   $('#draftMonth').textContent = `Auto-pick ${plural(fill, 'day')}`;

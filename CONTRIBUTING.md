@@ -77,8 +77,9 @@ run these commands from the repository root.
 The command reports missing tools as SKIPPED and exits nonzero for findings. Ruff checks Python under
 `app/osad` and `app/tests` with Pyflakes and Bugbear. It leaves exception chaining and explicit `zip`
 length policies to the author. ESLint reads the classic scripts in HTML order as one scope and maps
-diagnostics back to their source files. TypeScript checks all `web/*.js` with `checkJs` and writes
-nothing. Its non-strict mode allows untyped parameters and dynamic objects. Still run the browser tests
+diagnostics back to their source files. The same script refuses CSS `:has()` on an element that holds all the
+clips, such as `body`: the browser then restyles the whole page at every change. TypeScript checks all
+`web/*.js` with `checkJs` and writes nothing. Its non-strict mode allows untyped parameters and dynamic objects. Still run the browser tests
 to catch initialization order problems and check what actually reaches the screen. Neither lint toolchain
 is required to launch the editor.
 
