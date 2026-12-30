@@ -56,7 +56,7 @@ def set_opt_in(proj, month: str, on: bool):
 
 
 def analyse(clip: Clip) -> dict:
-    out = subprocess.run([str(C.OSADAV), "suggest", clip.path],
+    out = subprocess.run([str(C.OSADAV), "suggest", clip.file],
                          capture_output=True, text=True, timeout=900)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip()[-400:] or "osadav suggest failed")

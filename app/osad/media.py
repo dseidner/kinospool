@@ -134,7 +134,7 @@ def frame_graph(chain: list[str], uw: float, uh: float, item: dict, fmt, out: st
 
 
 def osadav_cmd(clip: Clip, **kw) -> list[str]:
-    cmd = [str(C.OSADAV), "decode", clip.path]
+    cmd = [str(C.OSADAV), "decode", clip.file]
     for k, v in kw.items():
         if v is not None:
             cmd += ["--" + k.replace("_", "-"), str(v)]
@@ -247,10 +247,11 @@ def ensure_strip(clip: Clip, dense: bool = False) -> Path:
     if _strip_from_proxy(clip, meta, tmp):
         _publish(tmp, out)
         return out
+    dec = osadav_cmd(clip, times=",".join(f"{t:.4f}" for t in times), scale_width=dec_w)   # may convert: not while others wait
     with _strip_lock:
         if out.exists():
             return out
-        run_pipe(osadav_cmd(clip, times=",".join(f"{t:.4f}" for t in times), scale_width=dec_w),
+        run_pipe(dec,
                  [C.FFMPEG, "-v", "error", "-y", *raw_input_args(dec_w, dec_h), "-vf", ",".join(chain),
                   "-frames:v", "1", "-q:v", "4", "-update", "1", str(tmp)], timeout=120)
         _publish(tmp, out)
@@ -292,10 +293,11 @@ def ensure_frame(clip: Clip, frame: int) -> Path:
     chain, _, _ = upright_chain(clip, dec_w, dec_h)
     chain += [f"scale={tw}:{th}:flags=lanczos"]
     tmp = C.TMP_DIR / f"{out.name}.{threading.get_ident()}.tmp.jpg"
+    dec = osadav_cmd(clip, times=f"{t:.4f}", scale_width=dec_w)
     with _strip_lock:
         if out.exists():
             return out
-        run_pipe(osadav_cmd(clip, times=f"{t:.4f}", scale_width=dec_w),
+        run_pipe(dec,
                  [C.FFMPEG, "-v", "error", "-y", *raw_input_args(dec_w, dec_h), "-vf", ",".join(chain),
                   "-frames:v", "1", "-q:v", "3", "-update", "1", str(tmp)], timeout=60)
         _publish(tmp, out)
@@ -318,7 +320,7 @@ def measure_loudness(clip: Clip, in_frame: int, frames: int) -> dict:
         res = {"db": None, "peak": None, "silent": True}
     else:
         r = subprocess.run([C.FFMPEG, "-hide_banner", "-nostats", "-v", "info", "-ss", f"{in_frame / C.FPS:.6f}",
-                            "-t", f"{frames / C.FPS:.6f}", "-i", clip.path,
+                            "-t", f"{frames / C.FPS:.6f}", "-i", clip.file,
                             "-map", f"0:{clip.audio_index}",
                             # same conversion as the render (mono sources come out 3 dB lower as stereo),
                             # so the number is the level the pick has in the finished video
@@ -352,7 +354,7 @@ def make_proxy(clip: Clip, progress=None) -> Path:
     pw = _even(C.PROXY_H * clip.upright_w / clip.upright_h)
     chain += [f"scale={pw}:{C.PROXY_H}:flags=bicubic", "format=yuv420p"]
     tmp = C.TMP_DIR / f"{out.name}.{threading.get_ident()}.tmp.mp4"
-    src = Path(clip.path)
+    src = Path(clip.file)
     ff = [C.FFMPEG, "-v", "error", "-y", "-progress", "pipe:1", "-nostats", *raw_input_args(dec_w, dec_h)]
     if clip.audio_index is not None:
         ff += ["-i", str(src)]

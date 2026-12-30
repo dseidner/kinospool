@@ -3,13 +3,14 @@
 A Clip is the same for every project (its date and time are the wall clock). Which day and month it belongs to is
 the project's answer (proj.day_of / proj.month_of), so everything below that groups clips takes the project."""
 from __future__ import annotations
-import hashlib, json, subprocess, threading
+import hashlib, json, os, subprocess, threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict
 from datetime import date
 
 from . import catalog as K
 from . import config as C
+from . import convert as V
 from . import edits as E
 from . import settings as ST
 
@@ -48,7 +49,7 @@ class Clip:
     audio_channels: int
     size: int
     mtime: float
-    path: str            # absolute path of the source file (read-only)
+    path: str            # absolute path of the source file (read-only). To read pictures or sound, use file
     camera: str | None   # catalog cameraKey
     dateSource: str      # creationdate | utc | filetime (filetime = uncertain)
     overridden: list     # which of date/time/who come from user overrides
@@ -56,6 +57,12 @@ class Clip:
 
     cache_version: int = 0
     audio_unsupported: str | None = None   # the codec of a sound track that cannot be decoded, when there is no other
+    converted: str | None = None           # the key of its readable copy (convert.py), when macOS cannot open the file itself
+
+    @property
+    def file(self) -> str:
+        """What to decode: the source, or its readable copy (made again if it was cleared)."""
+        return V.ensure(self.path, self.converted) if self.converted else self.path
 
     @property
     def cache_stem(self) -> str:
@@ -69,6 +76,7 @@ class Clip:
         d = asdict(self)
         if d.pop("cache_version"):
             d["cacheVersion"] = self.cache_version
+        d.pop("converted")
         d["wallDate"] = self.date
         if day:
             d["date"] = day
@@ -119,7 +127,7 @@ def _tech(e: dict) -> dict | None:
                 return d
         except Exception:
             pass
-    path = e["path"]
+    path = V.ensure(e["path"], e["converted"]) if e.get("converted") else e["path"]
     info = _probe(path)
     streams = info.get("streams", [])
     vids = [s for s in streams if s.get("codec_type") == "video" and s.get("disposition", {}).get("attached_pic", 0) == 0]
@@ -143,6 +151,8 @@ def _tech(e: dict) -> dict | None:
     duration = float(av.get("duration") or fmt.get("duration") or v.get("duration") or 0)
     live = any("live-photo" in k for k in tags) or (duration < 4.0 and "com.apple.quicktime.content.identifier" in tags)
     audio_idx, ach, unusable = _sound(path, streams)
+    if audio_idx is None and path != e["path"]:   # the copy leaves out sound that cannot be decoded: say so all the same
+        unusable = _sound(e["path"], _probe(e["path"]).get("streams", []))[2]
     transfer = v.get("color_transfer", "") or ""
     # same file layout as before the catalog (name/date/time/who are stored but not read back)
     d = {"name": e["id"], "date": e["date"], "time": e["time"], "who": None, "duration": round(duration, 4),
@@ -150,6 +160,9 @@ def _tech(e: dict) -> dict | None:
          "vertical": uh > uw, "live": live, "hdr": transfer in ("arib-std-b67", "smpte2084"), "transfer": transfer,
          "fps": v.get("avg_frame_rate", ""), "audio_index": audio_idx, "audio_channels": ach, "audio_unsupported": unusable,
          "size": e["size"], "mtime": e["mtime"], "_v": INDEX_VERSION}
+    st = os.stat(e["path"])
+    if (st.st_size, st.st_mtime) != (e["size"], e["mtime"]):   # replaced since the scan: true of another file, so not kept
+        return d
     tmp = C.assert_not_source(cache_file.with_name(f"{cache_file.name}.{threading.get_ident()}.tmp"))
     tmp.write_text(json.dumps(d))
     tmp.replace(cache_file)
@@ -157,16 +170,18 @@ def _tech(e: dict) -> dict | None:
 
 
 def clip_from(e: dict, cameras: dict) -> Clip | None:
+    e = dict(e)   # as it is now: a scan can change the entry while the file is being read
     try:
         t = _tech(e)
-    except (ValueError, OverflowError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, OverflowError, subprocess.TimeoutExpired, V.ConvertError):
         return None   # unreadable, like a failed probe with no video stream
     # An older scan may have indexed a truncated stream with headers but no picture.
     if not t or min(t["stored_w"], t["stored_h"], t["upright_w"], t["upright_h"]) <= 0:
         return None
     eff = K.effective(e, cameras)
     return Clip(name=e["id"], date=eff["date"], time=eff["time"], who=eff["who"], **{k: t[k] for k in TECH}, audio_unsupported=t.get("audio_unsupported"),
-                size=e["size"], mtime=e["mtime"], cache_version=int(e.get("cacheVersion", 0)), path=e["path"], camera=e.get("cameraKey"),
+                size=e["size"], mtime=e["mtime"], cache_version=int(e.get("cacheVersion", 0)), path=e["path"],
+                converted=e.get("converted"), camera=e.get("cameraKey"),
                 dateSource=e["dateSource"], overridden=eff["overridden"],
                 orig={"date": e["date"], "time": e["time"], "who": cameras.get(e.get("cameraKey"))})
 

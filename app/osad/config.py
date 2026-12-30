@@ -52,9 +52,11 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 DATA: Path | None = None
 LIBRARY_DIR = PROJECTS_DIR = CACHE_DIR = None   # settings.json + catalog.json; one folder per project; everything below
 INDEX_DIR = STRIP_DIR = FRAME_DIR = PROXY_DIR = LOOP_DIR = None      # per clip, the same for every project
+CONVERTED_DIR = None                                      # readable copies of videos macOS cannot open (convert.py)
 SEGMENT_DIR = LABEL_DIR = TITLE_DIR = None                # named by a hash of what they show, so safe to share
 PEAK_DIR = SUGGEST_DIR = TMP_DIR = None                   # music waveforms, per-clip suggestion features, work files
 _CACHE_DIRS = {"INDEX_DIR": "index", "STRIP_DIR": "strips", "FRAME_DIR": "frames", "PROXY_DIR": "proxies", "LOOP_DIR": "loops",
+               "CONVERTED_DIR": "converted",
                "SEGMENT_DIR": "segments", "LABEL_DIR": "labels", "TITLE_DIR": "titles", "PEAK_DIR": "music",
                "SUGGEST_DIR": "suggest", "TMP_DIR": "tmp"}
 

@@ -810,7 +810,7 @@ async function lcAddSource(name, date, duration, title) {
   if (YR.open && !LC.open) { yrClipsAdded([c]); return; }   // chosen from the full video: it goes to its Clips, and the full video stays
   if (LC.open) lcSelect(c.id); else lcOpen(c.id);
 }
-// The native file picker: videos from anywhere on this computer, catalogued where they are (nothing is copied).
+// The native file picker: videos from anywhere on this computer, catalogued where they are (convert.py makes a copy to read when macOS cannot play one).
 // Gives [{name (the clip's id), file, date, duration, outside}]; says itself what went wrong.
 async function lcPickVideos() {
   let r;

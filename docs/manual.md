@@ -128,7 +128,7 @@ Shown here for a project whose id is `2026`:
 | What | Where (under the data folder) |
 |---|---|
 | Marker and the project a fresh browser opens | `osad-data.json` |
-| Library settings: source folders, people, camera → person, home timezone | `library/settings.json` |
+| Library settings: source folders, people, camera → person, home timezone, converting videos | `library/settings.json` |
 | Clip catalog: every clip found, its path, capture date/time, camera, overrides | `library/catalog.json` |
 | The project: id, name, range, day start, picks per day, video settings (shape, clips shown, render quality, new pick length, label) | `projects/2026/project.json` |
 | Edit lists (source of truth, human-readable JSON) | `projects/2026/edits/2026-01.json` |
@@ -140,7 +140,7 @@ Shown here for a project whose id is `2026`:
 | Rendered long clips | `projects/2026/renders/clips/<id>.mp4` |
 | The full video's exports | `projects/2026/renders/full-4k.mp4` (and `full-1080p.mp4`, `full-720p.mp4`) |
 | Music for the full video (copies of what you add) | `projects/2026/music/` |
-| Caches (safe to delete after stopping the editor and all renders: proxies, the culling grid's loops, filmstrips, trimmed copies for rendering, labels, titles, probe index) | `cache/` |
+| Caches (safe to delete after stopping the editor and all renders: proxies, the culling grid's loops, filmstrips, converted videos, trimmed copies for rendering, labels, titles, probe index) | `cache/` |
 | Source clips (read-only, never written, renamed or moved) | the `folders` in the library settings |
 
 Keep the folders inside the data folder in place. Linked output paths are refused to protect your originals.
@@ -237,7 +237,7 @@ A file in use can block the operation (409). Obtain a new confirmation after res
 ### Storage
 
 **Settings → Storage** adds up file sizes across all valid projects. **Refresh** measures again.
-**Clear previews** removes playback copies, filmstrips, stills and loops. **Trimmed copies for rendering**
+**Clear previews** removes playback copies, filmstrips, stills, loops and converted videos. **Trimmed copies for rendering**
 are the parts of your clips saved to speed up later renders. **Clear trimmed copies** removes those files. Choose **Cancel** to leave them alone, or **Clear now**. The next preview or render
 takes longer. Keep the original clips connected to rebuild these files. Finished month and Long renders,
 Full exports, edits, music, suggestions and originals stay in place. These figures omit sidecars and other
@@ -359,8 +359,16 @@ A changed size or modification time increments the optional catalog `cacheVersio
   A failed Forget leaves the catalog unchanged. Forgetting missing clips keeps their ids in `forgotten`, so no other file is ever given one of them.
 - A clip whose month changes for any reason (an override, a new home time zone, a file-time-dated file that changed)
   takes its picks and its "removed" entry to that month's edit list. A scan asked for while one runs runs again after it.
-- A video macOS cannot play (most `.mkv`, `.webm` and `.avi` files) is listed under "could not be read" with what to do. A
-  file that access was refused to is tried again at every scan. A clip whose sound cannot be decoded is marked **NO SOUND**,
+- A video macOS cannot play (VP9 from Google Photos, most `.mkv`, `.webm` and `.avi` files) is read through a copy in
+  `cache/converted/`: the same video repackaged when that is enough, which is quick and loses nothing, else encoded again as
+  high-quality H.265. Your file is never changed and stays the clip's file. Sound that starts late gets silence before it, so it stays in step. **Clear previews** removes the copies; each is made
+  again when it is needed. **Settings → Library folders → Convert videos macOS can't play** (`convertVideos`, on by default)
+  switches this off. Clips already converted keep working.
+- After a scan you start, a window lists the files that could not be added and why. Each has **Show in Finder**, **Ignore**
+  and **Try again** (**Convert** when converting is switched off); **Try all again** / **Convert all** and **Ignore all**
+  do it for the whole list. It opens after every such scan while a file is on the list. An ignored file is not reported until
+  it changes. The scan at start-up only says so in its message. **Review…** in Settings → Library folders opens the same list.
+- A file that access was refused to is tried again at every scan. A clip whose sound cannot be decoded is marked **NO SOUND**,
   and is silent in the video.
 - Files whose names follow an older import convention (`YYYYMMDD_HHMMSS_WHO_...`) have the date, time and person in
   their name copied into `overrides` once, where the file's metadata disagrees (see `_legacy_overrides` in
@@ -368,7 +376,8 @@ A changed size or modification time increments the optional catalog `cacheVersio
 
 API: `GET/PUT /api/settings` (partial PUT, 400 `{error}` when invalid; a new person sent without `id` gets one from
 the name, e.g. `ZOE`, which never changes; deleting a person clears per-clip `who` overrides naming them), `POST/GET /api/scan`,
-`GET /api/catalog` (cameras seen, clips and missing per folder, `missingOutside`, clips per person, unreadable),
+`GET /api/catalog` (cameras seen, clips and missing per folder, `missingOutside`, clips per person, `unreadable`: `{path, error, ignored, convertible}`),
+`POST /api/rejected` (`{"action": "retry" | "ignore" | "reveal", "paths"}` for those files; `retry` starts a scan that may convert them),
 `POST /api/overrides` (below), `POST /api/catalog/forget-missing` (`{}`, `{"folder"}` or `{"outside": true}` = only clips under no
 current folder), `POST /api/choose-folder` (native macOS folder picker: `{"status": "ok", "path"}`, `"cancelled"`, `"busy"`,
 `"unavailable"` off macOS, or `"error"`).
@@ -613,7 +622,7 @@ always a year; the code and the files still say `year`: `edits/year.json`, `/api
 - `⌘Z` here undoes clip changes and changes to the full video in the order they were made. Once the close-up has been
   opened, the clip changes made before that are undone there, not here.
 - **A video from anywhere on the disk**: **Add a file…** (a file picker), or drop a video on the page (on the timeline to
-  put it straight into the video). It is used where it is: nothing is copied and the file is never changed. A web page is
+  put it straight into the video). It stays where it is and is never changed (one macOS cannot play is converted to a copy in the cache, whatever the setting says). A web page is
   not told where a dropped file comes from, only its name and size, so the app looks for it: among the library's clips
   first, then with Spotlight. When neither finds it (Spotlight does not index every disk) it says so and offers the file
   picker. A video outside the library folders appears only here and in the long clips editor, never in a month, and is
@@ -717,6 +726,7 @@ the output changed, so either the change is wrong or the test's recorded value h
     app/osad/                     Python: config (the data folder, shared library and cache paths), project (project.json:
                                   the range, the video settings, its edits / renders / music folders; passed explicitly
                                   to everything), settings, catalog (folder scan, capture dates),
+                                  convert (readable copies of videos macOS cannot play),
                                   library (clips + probe), media (geometry,
                                   strips, proxies, label), edits, versions, transaction, storage, sample, render,
                                   longclips, year, suggest, server, preflight (the start-up check)

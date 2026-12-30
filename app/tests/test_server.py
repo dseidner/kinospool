@@ -114,7 +114,7 @@ class Api(B.Case):
         code, s, _ = call("GET", "/api/settings")
         self.assertEqual(code, 200)
         self.assertEqual((s["folders"], s["homeTimezone"]), ([str(B.SOURCE)], B.TZ))
-        self.assertEqual(sorted(s), ["cameras", "folders", "homeTimezone", "people"])
+        self.assertEqual(sorted(s), ["cameras", "convertVideos", "folders", "homeTimezone", "people"])
         self.assertEqual((s["cameras"]["TestCam A"], s["cameras"]["TestCam B"]), (None, None))
 
     def test_01b_projects(self):
@@ -714,6 +714,13 @@ class Api(B.Case):
         for d in (B.PROJ.edits_dir, B.PROJ.renders_dir, C.CACHE_DIR, C.LIBRARY_DIR):
             self.assertTrue(str(d.resolve()).startswith(os.path.realpath(B.WORK)), d)
         self.assertEqual((C.DATA / "server.log").read_text().count("Traceback"), 0, "no request may have raised")
+
+    def test_rejected_files_route(self):
+        for body in ({}, {"action": "ignore", "paths": []}, {"action": "ignore", "paths": [1]}, {"action": "delete", "paths": ["/x"]},
+                     {"action": "reveal", "paths": ["/etc/hosts"]}, {"action": "reveal", "paths": [str(B.SOURCE / "v_a.mov")]}):
+            with self.subTest(body):
+                self.assertEqual(call("POST", "/api/rejected", body)[0], 400)
+        self.assertEqual(call("POST", "/api/rejected", {"action": "ignore", "paths": ["/not/listed.mp4"]})[1]["unreadable"], [])
 
 
 class MonthRevisions(B.Case):

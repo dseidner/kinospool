@@ -433,7 +433,7 @@ class Settings(B.Case):
 
     def test_defaults(self):
         """A new library has no folders, nobody and no cameras, and the machine's time zone."""
-        self.assertEqual(ST.defaults(), {"folders": [], "people": [], "cameras": {}, "homeTimezone": ST.system_timezone()})
+        self.assertEqual(ST.defaults(), {"folders": [], "people": [], "cameras": {}, "homeTimezone": ST.system_timezone(), "convertVideos": True})
         ZoneInfo(ST.system_timezone())   # a zone zoneinfo knows, whatever this machine is set to
         with tempfile.TemporaryDirectory() as d:
             link = os.path.join(d, "localtime")
@@ -478,7 +478,7 @@ class Settings(B.Case):
             ({"people": [{"id": "A", "name": "x", "color": "red"}]}, "color must be #rrggbb"),
             ({"cameras": []}, "cameras must be an object"), ({"cameras": {"Cam": "NOBODY"}}, "unknown person"),
             ({"cameras": {" ": None}}, "camera key cannot be empty"),
-            ({"homeTimezone": "Mars/Olympus"}, "unknown timezone"), ({"orientation": "all"}, "unknown settings: orientation"),
+            ({"homeTimezone": "Mars/Olympus"}, "unknown timezone"), ({"convertVideos": "no"}, "convertVideos must be"), ({"orientation": "all"}, "unknown settings: orientation"),
             ({"renderQuality": 75}, "unknown settings: renderQuality"),   # both are the project's now (Projects below)
         ]:
             with self.assertRaisesRegex(ValueError, msg, msg=str(patch)):

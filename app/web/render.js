@@ -119,6 +119,7 @@ function syncEditorFocus() {
   $('#cull').inert = modal || long || full || !!S.opening || S.conflict;
   $('#yr').inert = modal || long;
   $('#lc').inert = modal;
+  $('#settingsModal').inert = !$('#rejectedModal').hidden;   // it can open over Settings
   for (const [closed, { el, byKey }] of focusReturns) {
     if (!closed.hidden) continue;
     focusReturns.delete(closed);
@@ -130,6 +131,12 @@ const editorVisibility = new MutationObserver(syncEditorFocus);
 for (const el of $$('.modal, #lc, #yr, #cull')) editorVisibility.observe(el, { attributes: true, attributeFilter: ['hidden'] });
 
 function closeModals() {
+  if (!$('#rejectedModal').hidden && setOpen()) {   // back to Settings
+    $('#rejectedModal').hidden = true;
+    syncEditorFocus();
+    if (document.activeElement === document.body) $('#settingsModal [data-close]').focus();   // Review… was drawn again meanwhile
+    return;
+  }
   $$('.modal').forEach((m) => { m.hidden = true; });
   syncEditorFocus();
   const rv = $('#renderVideo'); rv.pause();

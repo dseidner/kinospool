@@ -287,7 +287,8 @@ def render_segment(lc: dict, fmt, progress=None) -> Path:
     parts.append(f"[{cur}]null[v]")
     nsamp = n * C.SAMPLES_PER_FRAME
     if clip.audio_index is not None:
-        ff += ["-ss", f"{start:.6f}", "-t", f"{n / F + 0.5:.6f}", "-i", clip.path]
+        with cutting(clip):
+            ff += ["-ss", f"{start:.6f}", "-t", f"{n / F + 0.5:.6f}", "-i", clip.file]
         a_in = f"[{idx}:{clip.audio_index}]"
     else:
         ff += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]

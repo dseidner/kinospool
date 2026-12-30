@@ -420,14 +420,14 @@ function yrBuildClips() {
   });
   const btn = (text, title, fn, cls = 'btn small') => h('button', { class: cls, title, onclick: fn }, text);
   const addLib = () => btn('+ Add clip', 'Choose one of the library’s clips', yrAddFromLibrary);
-  const addFile = () => S.sample ? null : btn('Add a file…', 'Choose a video anywhere on this computer. It is used where it is: nothing is copied, and the file is never changed.', () => yrChooseVideos(), 'btn small ghost');
+  const addFile = () => S.sample ? null : btn('Add a file…', 'Choose a video anywhere on this computer. It stays where it is, and the file is never changed.', () => yrChooseVideos(), 'btn small ghost');
   yrFill(box,
     yrPanelHead(all.length ? `Clips · ${all.filter((c) => inVid.has(c.id) && c.available).length} of ${all.length} in the video` : 'Clips',
       YR.bringing ? h('span', { class: 'yr-adding' }, 'Looking…') : null, cards.length ? [addFile(), addLib()] : null),
     cards.length ? [h('div', { class: 'yr-clist' }, cards),
-      h('div', { class: 'lc-note' }, S.sample ? 'Drag a clip onto the Video lane.' : 'Drag a clip onto the Video lane to put it where it should play, and click it to trim it or change it here. A video file dropped on this page is used where it is, not copied.')]
+      h('div', { class: 'lc-note' }, S.sample ? 'Drag a clip onto the Video lane.' : 'Drag a clip onto the Video lane to put it where it should play, and click it to trim it or change it here. A video file dropped on this page stays where it is.')]
       : h('div', { class: 'yr-noclips' }, h('b', {}, 'No clips yet'),
-        S.sample ? 'Choose a longer moment from a sample clip.' : 'For a clip that runs longer than a second or two, like a toast or a speech. Take one from the library, choose a video file anywhere on this computer, or drop one on this page: it is used where it is, never copied or changed.',
+        S.sample ? 'Choose a longer moment from a sample clip.' : 'For a clip that runs longer than a second or two, like a toast or a speech. Take one from the library, choose a video file anywhere on this computer, or drop one on this page: it stays where it is and is never changed.',
         h('div', { class: 'yr-noclips-btns' }, addLib(), addFile())));
 }
 // The selected clip's controls, under the list: what the long clips editor's side panel has (it builds them), changing

@@ -26,6 +26,8 @@ can edit different projects while a render keeps the settings it started with.
   The catalog maps a clip id to its current path, capture metadata and
   overrides. The `source` in an edit refers to that id. The library and
   generated previews are shared across projects.
+- `convert.py` makes a readable copy of a video AVFoundation cannot open. Use
+  `Clip.file` to decode pictures or sound and `Clip.path` to name the source.
 - The catalog keeps wall-clock times. `Project.day_of` applies overrides and
   the project's day-start hour. A clip filmed at 01:10 on February 1 belongs
   to January 31 in a project whose day starts at 04:00. Use `Project.wall_date`

@@ -416,15 +416,19 @@ async def months(request: Request):
 
 async def month(request: Request):
     proj, m = _pm(request)
-    view = await run_in_threadpool(L.month_view, proj, m)
     names = []
-    for day in view["days"]:
-        for c in day["clips"]:
-            clip = L.get_clip(c["name"])
-            c["strip"] = M.strip_meta(clip)
-            c["dense"] = M.strip_meta(clip, dense=True)
-            c["proxyReady"] = M.proxy_path(clip).exists()
-            names.append(c["name"])
+
+    def load():
+        view = L.month_view(proj, m)
+        for day in view["days"]:
+            for c in day["clips"]:
+                clip = L.get_clip(c["name"])
+                c["strip"] = M.strip_meta(clip)
+                c["dense"] = M.strip_meta(clip, dense=True)
+                c["proxyReady"] = M.proxy_path(clip).exists()
+                names.append(c["name"])
+        return view
+    view = await run_in_threadpool(load)
     # proxies for the whole month in the background, in day order
     proxyq.submit_month(proj.id, m, names)
     _warm_strips(names)
@@ -573,7 +577,7 @@ async def loudness(request: Request):
 
 async def strip(request: Request):
     try:
-        clip = L.get_clip(request.path_params["name"])
+        clip = await run_in_threadpool(L.get_clip, request.path_params["name"])
     except KeyError:
         return Response("not found", 404)
     dense = request.query_params.get("dense") == "1"
@@ -586,7 +590,7 @@ async def strip(request: Request):
 
 async def frame(request: Request):
     try:
-        clip = L.get_clip(request.path_params["name"])
+        clip = await run_in_threadpool(L.get_clip, request.path_params["name"])
         f = int(request.query_params.get("f", "0"))
     except (KeyError, ValueError):
         return Response("not found", 404)
@@ -596,7 +600,7 @@ async def frame(request: Request):
 
 async def proxy(request: Request):
     try:
-        clip = L.get_clip(request.path_params["name"])
+        clip = await run_in_threadpool(L.get_clip, request.path_params["name"])
     except KeyError:
         return Response("not found", 404)
     err = await _need_proxy(clip)
@@ -620,7 +624,7 @@ async def loop(request: Request):
     """One pick as the culling grid plays it: ?f= its first frame, &n= its frames, &z= its crop's zoom,
     &s=1 when it is a Live Photo the render smooths."""
     try:
-        clip = L.get_clip(request.path_params["name"])
+        clip = await run_in_threadpool(L.get_clip, request.path_params["name"])
         q = request.query_params
         f, n, z = int(q.get("f", "0")), int(q.get("n", str(C.DEFAULT_FRAMES))), float(q.get("z", "1"))
         s = q.get("s") == "1"
@@ -870,7 +874,7 @@ def _update_settings(patch):
 
 
 async def put_settings(request: Request):
-    """Partial update: any subset of folders, people, cameras, homeTimezone. 400 with {error} if invalid."""
+    """Partial update: any subset of folders, people, cameras, homeTimezone, convertVideos. 400 with {error} if invalid."""
     try:
         return JSONResponse(await run_in_threadpool(_update_settings, await _body(request)))
     except ValueError as e:
@@ -1025,6 +1029,26 @@ async def get_scan(request: Request):
 
 async def start_scan(request: Request):
     return JSONResponse(K.scanner.start(_projects))
+
+
+async def rejected_files(request: Request):
+    """{"action": "retry" | "ignore" | "reveal", "paths": [...]}: for files a scan could not read ("unreadable" in
+    GET /api/catalog). retry starts a scan, which may convert these files even when that is switched off, and answers as POST /api/scan. ignore answers as GET /api/catalog. reveal
+    shows one file in the Finder."""
+    try:
+        body = await _body(request)
+        action, paths = (body.get("action"), body.get("paths")) if isinstance(body, dict) else (None, None)
+        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+            raise ValueError("paths must be a list of file paths")
+        if action == "reveal":
+            known = {u["path"] for u in (await run_in_threadpool(K.summary))["unreadable"]}
+            if len(paths) != 1 or paths[0] not in known:
+                raise ValueError("That file is not on the list any more. Scan again.")
+            return JSONResponse(await run_in_threadpool(reveal, Path(paths[0])))
+        await run_in_threadpool(K.rejected, paths, action)
+    except ValueError as e:
+        return _bad(e)
+    return JSONResponse(K.scanner.start(_projects) if action == "retry" else await run_in_threadpool(K.summary))
 
 
 async def catalog_summary(request: Request):
@@ -1388,6 +1412,7 @@ routes = [
     Route("/api/scan", get_scan, methods=["GET"]),
     Route("/api/scan", start_scan, methods=["POST"]),
     Route("/api/catalog", catalog_summary, methods=["GET"]),
+    Route("/api/rejected", rejected_files, methods=["POST"]),
     Route("/api/catalog/forget-missing", forget_missing, methods=["POST"]),
     Route("/api/overrides", set_overrides, methods=["POST"]),
     Route("/api/choose-folder", choose_folder_route, methods=["POST"]),

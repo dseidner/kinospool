@@ -63,7 +63,7 @@ function renderSettings() {
 // belong to the project (which clips to show, video quality) in its project.json (PUT /api/p/<id>/project). Every control saves on
 // change; a 400 {error} shows next to the control that caused it. Preferences are the browser-only SETTINGS above.
 const SM = { tab: 'library', cfg: null, cat: null, scan: null, err: {}, draft: {}, confirm: null, picking: false, noPicker: false,
-  watching: false, own: false, loadErr: null };
+  watching: /** @type {Promise<void> | null} */ (null), own: false, loadErr: null };
 const SET_TABS = ['library', 'people', 'cameras', 'timeline', 'label', 'render', 'storage', 'prefs'];
 const PALETTE = ['#6aa8ff', '#ff7eb6', '#64d6a8', '#ffb547', '#b18cff', '#ff8a5c', '#5fd3e0', '#e6d75a', '#c3c8d2'];
 try { const t = localStorage.getItem('osad.settingsTab'); if (SET_TABS.includes(t)) SM.tab = t; } catch {}
@@ -248,6 +248,7 @@ async function settingsScan() {
   try {
     await flushSave();
     await watchScan(await api('/api/scan', { method: 'POST' }), true);
+    reportRejected(true);
   } catch (e) { SM.err.scan = e.message; renderSet(); }
   if (SM.err.scan && S.project && !S.month) {
     showEmptyLibrary();
@@ -257,8 +258,15 @@ async function settingsScan() {
 async function watchScan(s, own) {
   SM.scan = s;
   if (own) SM.own = true;
-  if (SM.watching) return;
-  SM.watching = true;
+  if (SM.watching) {   // wait for that one, then for what was asked here (the server may run it as a second pass)
+    await SM.watching;
+    if (own) await watchScan(await api('/api/scan'), true);
+    return;
+  }
+  SM.watching = followScan(s);
+  await SM.watching;
+}
+async function followScan(s) {
   renderSet();
   try {
     const r = await waitForScan(s, (x) => { SM.scan = x; if (SM.tab === 'library') renderSet(); });   // only that tab shows it
@@ -266,7 +274,7 @@ async function watchScan(s, own) {
     await loadCatalog();
     if (SM.own || !scanBusy) reloadView(true);   // unless the main view's own scan (↻ Scan, startup) reloads it
   } catch (e) { SM.err.scan = e.message; }
-  finally { SM.watching = false; SM.own = false; renderSet(); }
+  finally { SM.watching = null; SM.own = false; renderSet(); }
 }
 async function addFolder(path) {
   path = (path || '').trim();
@@ -306,29 +314,95 @@ async function forgetMissing() {
   renderSet();
 }
 
+// ---- files a scan could not add
+const RJ = { busy: false, err: null };
+const rejectedFiles = () => (SM.cat?.unreadable || []).filter((u) => !u.ignored);
+const canShowRejected = () => !!rejectedFiles().length && (setOpen() || (!anyModal() && !LC.open && !YR.open && !S.cull));
+// After a scan: open the list if the person started it and nothing is in the way, else say so in the message.
+function reportRejected(open) {
+  const n = rejectedFiles().length;
+  if (!n) return;
+  if (open && canShowRejected()) showRejected();
+  else toast(`${plural(n, 'file')} could not be added`, 'Show', showRejected);
+}
+function showRejected() {
+  RJ.err = null;
+  endSkim();
+  video.pause();
+  $('#rejectedModal').hidden = false;
+  syncEditorFocus();   // remembers where the focus was
+  $('#rjBody').replaceChildren();
+  renderRejected();
+  $('#rejectedModal [data-close]').focus();
+}
+async function rejectedAction(action, files) {
+  if (RJ.busy) return;
+  RJ.busy = true; RJ.err = null; renderRejected();
+  const paths = files.map((u) => u.path);
+  let added = 0;
+  try {
+    const r = await apiJson('/api/rejected', jsonReq('POST', { action, paths }));
+    if (action === 'ignore') SM.cat = r;
+    else if (action === 'reveal') { if (r.status !== 'ok') throw new Error(r.error); }
+    else {
+      delete SM.err.scan;
+      await watchScan(r, true);
+      if (SM.err.scan) throw new Error(SM.err.scan);
+      const left = new Set((SM.cat?.unreadable || []).map((u) => u.path));
+      const { new: fresh = 0, changed = 0, reattached = 0 } = SM.scan;
+      added = Math.min(paths.filter((p) => !left.has(p)).length, fresh + changed + reattached);   // a deleted file leaves the list too
+    }
+  } catch (e) { RJ.err = e.message; }
+  RJ.busy = false;
+  renderSet();
+  if ($('#rejectedModal').hidden) return;
+  if (!RJ.err && action !== 'reveal' && !rejectedFiles().length) closeModals(); else renderRejected();
+  if (!$('#rejectedModal').hidden && document.activeElement === document.body) $('#rejectedModal [data-close]').focus();
+  if (added) toast(`Added ${plural(added, 'file')}`);
+}
+function renderRejected() {
+  const files = rejectedFiles(), ignored = (SM.cat?.unreadable || []).filter((u) => u.ignored);
+  const btn = (text, action, list, cls = '') => h('button', { class: 'btn small ' + cls, disabled: RJ.busy, onclick: () => rejectedAction(action, list) }, text);
+  const again = (u) => (u.convertible ? 'Convert' : 'Try again');
+  const row = (u) => h('div', { class: 'lrow', dataset: { path: u.path } },
+    h('div', { class: 'lmain' }, h('div', { class: 'strong' }, u.path.split('/').pop()), h('div', { class: 'lmeta mono' }, u.path.replace(/\/[^/]*$/, '')),
+      u.ignored ? null : h('div', { class: 'rj-why' }, u.error)),
+    h('div', { class: 'cf-btns' }, btn('Show in Finder', 'reveal', [u], 'ghost'), u.ignored ? null : btn('Ignore', 'ignore', [u], 'ghost'), btn(again(u), 'retry', [u])));
+  const open = $('#rjBody .rj-ignored')?.open || !files.length;
+  $('#rjTitle').textContent = files.length ? `${plural(files.length, 'file')} could not be added` : 'Ignored files';
+  $('#rjBody').replaceChildren(...[
+    files.length ? h('div', { class: 'lbox' }, files.map(row)) : null,
+    files.length > 1 ? h('div', { class: 'cf-btns rj-all' }, btn(files.every((u) => u.convertible) ? 'Convert all' : 'Try all again', 'retry', files, 'primary'), btn('Ignore all', 'ignore', files)) : null,
+    RJ.busy ? h('p', { class: 'set-desc', role: 'status' }, 'Working…') : null,
+    RJ.err ? h('p', { class: 'set-err', role: 'alert' }, RJ.err) : null,
+    ignored.length ? h('details', { class: 'rj-ignored', open }, h('summary', {}, `${plural(ignored.length, 'ignored file')}`), h('div', { class: 'lbox' }, ignored.map(row))) : null,
+  ].filter(Boolean));
+}
+
 function scanBlock() {
   const sc = SM.scan || {}, cat = SM.cat;
   const scanning = sc.state === 'scanning';
   let body;
   if (scanning) {
     const frac = sc.phase === 'probing' && sc.toProbe ? sc.probed / sc.toProbe : sc.phase === 'saving' ? 1 : 0;
-    const msg = sc.phase === 'probing' ? (sc.toProbe ? `Reading ${sc.probed} of ${plural(sc.toProbe, 'new or changed file')}…` : `Checking ${plural(sc.total, 'file')}…`)
+    const msg = sc.converting?.length ? `Converting ${sc.converting.join(' and ')}. A long video can take a while…`
+      : sc.phase === 'probing' ? (sc.toProbe ? `Reading ${sc.probed} of ${plural(sc.toProbe, 'new or changed file')}…` : `Checking ${plural(sc.total, 'file')}…`)
       : sc.phase === 'saving' ? 'Saving the catalog…' : 'Looking for videos…';
     body = [h('div', { class: 'rm-bar' }, h('i', { style: { width: `${Math.round(frac * 100)}%` } })), h('div', { class: 'scan-msg' }, msg)];
   } else {
     const last = sc.lastFinished
       ? `Last scan ${ago(sc.lastFinished)}: ${plural(sc.total, 'video file')}, ${sc.new} new${sc.reattached ? `, ${sc.reattached} moved` : ''}${sc.changed ? `, ${sc.changed} changed` : ''}${sc.duplicates ? `, ${plural(sc.duplicates, 'duplicate')} skipped` : ''}.`
       : sc.state === 'error' ? 'The last scan failed.' : 'No scan since the app started.';
-    const unr = cat?.unreadable || [];
+    const unr = rejectedFiles().length, ignored = (cat?.unreadable || []).length - unr;
     const problems = [...(sc.errors || []).filter((e) => !e.folder || !SM.cfg.folders.includes(e.folder))];
     body = [
       h('div', { class: 'scan-msg' }, cat ? h('b', {}, `${plural(cat.clips, 'clip')} in the library`) : null,
         cat?.missing ? ` · ${cat.missing} missing (hidden from the timeline)` : '', cat?.filetimeDates ? ` · ${cat.filetimeDates} dated by file time (no capture date in the file)` : ''),
       h('div', { class: 'scan-msg dim' }, last),
       problems.length ? h('div', { class: 'set-err' }, problems.map((e) => h('div', {}, (e.folder ? e.folder + ': ' : '') + e.error))) : null,
-      unr.length ? h('details', { class: 'unreadable', open: unr.length <= 3 },
-        h('summary', {}, `${plural(unr.length, 'file')} could not be read`),
-        h('ul', {}, unr.map((u) => h('li', {}, h('span', { class: 'mono' }, u.path), ' — ', u.error)))) : null,
+      unr || ignored ? h('div', { class: 'unreadable' },
+        h('span', { class: unr ? 'bad' : '' }, [unr && `${plural(unr, 'file')} could not be added`, ignored && `${plural(ignored, 'file')} ignored`].filter(Boolean).join(' · ')),
+        h('button', { class: 'btn small', onclick: () => showRejected() }, 'Review…')) : null,
     ];
   }
   return h('div', { class: 'scan-box' },
@@ -337,6 +411,9 @@ function scanBlock() {
     ...body, errEl('scan'));
 }
 
+async function setConvert(on) {
+  if (await putSettings({ convertVideos: on }, 'convert', { reload: false }) && on && SM.cat?.unreadable.some((u) => u.convertible)) settingsScan();
+}
 function secLibrary() {
   if (S.sample) return [h('p', { class: 'sec-intro' }, 'Sample clips only. Stop the server to remove the sample, then restart to use your own clips.')];
   const cfg = SM.cfg, cat = SM.cat, sc = SM.scan || {};
@@ -375,6 +452,10 @@ function secLibrary() {
       h('p', {}, h('b', {}, `${plural(out, 'clip is', 'clips are')} no longer in any library folder`), ' (from a removed folder, or the files were moved or deleted). '
         + 'They are hidden. Forgetting them drops them from the catalog together with any date or person set on them; if the folder comes back, its clips are scanned in again as new.'),
       h('button', { class: 'btn small', onclick: forgetMissing }, `Forget ${plural(out, 'missing clip')}`), errEl('forget')) : null,
+    h('label', { class: 'set-row', style: { marginTop: '18px' } }, h('div', { class: 'set-txt' }, h('div', { class: 'set-label' }, 'Convert videos macOS can’t play'),
+      h('div', { class: 'set-desc' }, 'Makes a playable copy in the app’s cache, so these videos work like any other. Your files are not changed. When this is off, a scan lists them and you choose which to convert.')),
+      h('span', { class: 'toggle' }, h('input', { type: 'checkbox', checked: cfg.convertVideos, onchange: (e) => setConvert(e.target.checked) }), h('span', { class: 'sw' }))),
+    errEl('convert'),
     scanBlock(),
   ];
 }
@@ -734,7 +815,7 @@ function secStorage() {
   };
   return [h('h3', {}, 'Storage'), h('p', { class: 'sec-intro' }, 'Across all projects. Clearing leaves your clips, edits and finished videos alone.'),
     errEl('storage'), storageData ? h('div', { class: 'lbox' },
-      row('previews', 'Previews', 'Strips, stills, loops and playback copies will take time to rebuild as you browse.'),
+      row('previews', 'Previews', 'Strips, stills, loops, playback copies and converted videos will take time to rebuild as you browse.'),
       row('segments', 'Trimmed copies for rendering', 'The next render will take longer to make these copies again.'),
       row('renders', 'Renders'), row('exports', 'Exports')) : SM.err.storage ? null : h('p', {}, 'Measuring…'),
     h('button', { class: 'btn small ghost', style: { marginTop: '12px' }, disabled: clearing, onclick: loadStorage }, clearing ? 'Clearing…' : 'Refresh')];

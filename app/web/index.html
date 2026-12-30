@@ -345,7 +345,7 @@
       <span>Show clips of at least</span>
       <div class="seg-ctl" id="lcMin"><button data-min="0">any length</button><button data-min="10">10 s</button><button data-min="20">20 s</button><button data-min="40">40 s</button></div>
       <span class="spacer"></span><span class="lc-add-n" id="lcAddN"></span>
-      <button class="btn small" id="lcAddFile" title="Choose a video anywhere on this computer, also outside the library folders. It is used where it is: nothing is copied, and the file is never changed.">A file from the disk…</button>
+      <button class="btn small" id="lcAddFile" title="Choose a video anywhere on this computer, also outside the library folders. It stays where it is, and the file is never changed.">A file from the disk…</button>
     </div>
     <div class="lc-cands" id="lcCands"></div>
   </div>
@@ -370,6 +370,12 @@
   <div class="modal-card project-card" role="dialog" aria-labelledby="pmTitle">
     <div class="mc-head"><span id="pmTitle"></span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
     <form id="pmForm"></form>
+  </div>
+</div>
+<div class="modal" id="rejectedModal" hidden>
+  <div class="modal-card project-card" role="dialog" aria-labelledby="rjTitle">
+    <div class="mc-head"><span id="rjTitle"></span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    <div id="rjBody"></div>
   </div>
 </div>
 <div class="modal" id="settingsModal" hidden>

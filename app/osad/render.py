@@ -97,7 +97,8 @@ def render_segment(pick: dict, label: str, fmt, progress=None) -> Path:
     dec_w, dec_h = decoded_size(clip, None)
     chain, uw, uh = upright_chain(clip, dec_w, dec_h)
     lbl = label_overlay(label, fmt.label, size)   # None: no label, and then no overlay input at all
-    src = Path(clip.path)
+    with cutting(clip):
+        src = Path(clip.file)
     nsamp = n * C.SAMPLES_PER_FRAME
     ff = [C.FFMPEG, "-v", "error", "-y", "-progress", "pipe:1", "-nostats", *raw_input_args(dec_w, dec_h)]
     if lbl:

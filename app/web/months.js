@@ -200,7 +200,7 @@ async function waitForScan(s, onTick) {
   try {
     while (s.state === 'scanning') {
       onTick?.(s);
-      lbl.textContent = s.phase === 'probing' && s.toProbe ? `Scanning ${s.probed}/${s.toProbe}` : 'Scanning…';
+      lbl.textContent = s.converting?.length ? 'Converting…' : s.phase === 'probing' && s.toProbe ? `Scanning ${s.probed}/${s.toProbe}` : 'Scanning…';
       await new Promise((r) => setTimeout(r, 700));
       s = await api('/api/scan');
     }
@@ -217,24 +217,28 @@ async function rescanMonth(follow = false) {
   const btn = $('#rescanBtn');
   try {
     if (follow !== true) await flushSave();
-    const { s, errs } = await waitForScan(await (follow === true ? api('/api/scan') : api('/api/scan', { method: 'POST' })));
+    const { s } = await waitForScan(await (follow === true ? api('/api/scan') : api('/api/scan', { method: 'POST' })));
     btn.classList.add('spinning');
     const before = S.clips.size;
+    await loadCatalog();
     await loadPeople();
     await loadMonths();
     if (!S.months.some(monthAvailable)) {
       await flushSave();
       await openOrFirst({ rescan: true });
+      reportRejected(follow !== true);
       return;
     }
     await openMonth(S.opening?.month || S.month, { rescan: true });
     const added = S.rescanNew.size;
     const removed = Math.max(0, before + added - S.clips.size);
+    const bad = rejectedFiles().length, problems = bad + (s.errors || []).length;
     const lib = s.state === 'error' ? 'Scan failed'
       : `Scanned ${s.total} file${s.total === 1 ? '' : 's'}: ${s.new} new${s.reattached ? `, ${s.reattached} moved` : ''}${s.missing ? `, ${s.missing} missing` : ''}`;
-    toast(`${lib}${errs.length ? ` · ${errs.length} problem${errs.length > 1 ? 's' : ''}` : ''} · ${monthName(S.month)}: `
+    toast(`${lib}${problems ? ` · ${plural(problems, 'problem')}` : ''} · ${monthName(S.month)}: `
       + (added || removed ? `${added} new clip${added === 1 ? '' : 's'}${removed ? `, ${removed} gone` : ''}` : 'no new clips'),
-      errs.length ? 'Show' : null, () => openSettings('library'));
+      problems ? 'Show' : null, () => (bad ? showRejected() : openSettings('library')));
+    if (follow !== true && canShowRejected()) showRejected();
     const first = [...S.rescanNew][0];
     if (first) cardOf(first)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) { toast('Scan failed: ' + e.message); }

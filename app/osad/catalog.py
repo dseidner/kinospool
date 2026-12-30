@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config as C
+from . import convert as V
 from . import transaction as TX
 from . import settings as ST
 
@@ -363,7 +364,8 @@ def summary() -> dict:
                 "cameras": [{"key": k, "clips": n, "who": s["cameras"].get(k) if k else None}
                             for k, n in sorted(cams.items(), key=lambda kv: (kv[0] is None, kv[0] or ""))],
                 "folders": list(folders.values()), "people": people,
-                "unreadable": [{"path": p, "error": v.get("error", "")} for p, v in sorted(d["unreadable"].items())]}
+                "unreadable": [{"path": p, "error": v.get("error", ""), "ignored": bool(v.get("ignored")), "convertible": bool(v.get("convertible"))}
+                               for p, v in sorted(d["unreadable"].items())]}
 
 
 def _renorm(e: dict) -> None:
@@ -454,6 +456,8 @@ def find_videos(folders: list[str]) -> tuple[dict[str, tuple[int, float]], list[
 
 # What AVFoundation is known to play. Anything else is tried before it is catalogued.
 PLAYABLE = {"h264", "hevc", "prores", "mjpeg"}
+# Goes up when the app learns to read more: files an older version could not read are then tried once more.
+READER = 2
 
 
 def _refused(error: str) -> bool:
@@ -461,24 +465,30 @@ def _refused(error: str) -> bool:
     return "permission denied" in error.lower() or "operation not permitted" in error.lower()
 
 
-def _unplayable(path: str, container: str, codec: str) -> str | None:
+def _readable(path: str, container: str, v: dict, convert) -> str | bool:
     """ffprobe reads more formats than macOS plays, and a clip that cannot be decoded has no filmstrip, preview or
-    render. Returns why not, or None when it decodes (or when that could not be found out)."""
-    if "mp4" in container and codec in PLAYABLE:
-        return None
-    try:
-        out = subprocess.run([str(C.OSADAV), "decode", path, "--frames", "1"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.PIPE, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if out.returncode <= 0:
-        return None
-    return (f"macOS cannot play this kind of video ({codec or 'unknown'} in {Path(path).suffix.lower()}). "
-            "Convert it to an .mp4 or .mov with H.264 or HEVC, then scan again")
+    render. True when the file decodes as it is, the key of its copy when the app reads it through one, which this
+    makes, or False when it needs a copy and may not make one. ConvertError when that fails or could not be found out."""
+    # HEVC marked hev1 (ffmpeg's own default, some cameras) does not play in an .mp4 or .mov, only hvc1 does
+    if "mp4" in container and v.get("codec_name") in PLAYABLE and v.get("codec_tag_string") not in ("hev1", "dvhe"):
+        return True
+    decodes = V.decodes(path)
+    if decodes is None:
+        raise V.ConvertError("Could not find out whether macOS plays this video.", retry=True)
+    if decodes and not V.odd(v):
+        return True
+    k = V.key(path)
+    if not (convert is True or k in (convert or ()) or V.path(k).exists()):
+        return False
+    V.ensure(path, k)
+    return k
 
 
-def probe(path: str) -> dict:
-    """Read-only ffprobe of the capture metadata. Returns {duration, meta} or {error}."""
+def probe(path: str, convert=None) -> dict:
+    """Read-only ffprobe of the capture metadata. Returns {duration, meta} or {error}, and "converted" when the app
+    reads the file through a copy (convert.py). convert = may it make that copy: True, False, only for these keys, or
+    None: as the settings say. A file that may not be converted gives {error, convertible, duration, meta}."""
+    convert = ST.get()["convertVideos"] if convert is None else convert
     try:
         out = subprocess.run([C.FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
                              capture_output=True, text=True, timeout=120)
@@ -492,7 +502,8 @@ def probe(path: str) -> dict:
         error = (out.stderr.strip().splitlines() or ["ffprobe failed"])[-1][:300]
         if _refused(error):
             return {"error": f"Permission denied. {C.ACCESS_HINT}", "retry": True}
-        return {"error": error, "retry": out.returncode < 0 or not os.path.isfile(path)}
+        return {"error": f"This does not open as a video. It may be damaged or incomplete ({error.removeprefix(path + ': ')})",
+                "retry": out.returncode < 0 or not os.path.isfile(path)}
     try:
         data = json.loads(out.stdout)
     except ValueError:
@@ -502,13 +513,10 @@ def probe(path: str) -> dict:
     vids = [s for s in data.get("streams", []) if s.get("codec_type") == "video"
             and not (s.get("disposition") or {}).get("attached_pic")]
     if not vids:
-        return {"error": "no video stream"}
+        return {"error": "There is no video in this file"}
     if not any((v.get("width") or 0) > 0 and (v.get("height") or 0) > 0 for v in vids):
         return {"error": "could not read the video dimensions"}
     main = max(vids, key=lambda v: (v.get("width") or 0) * (v.get("height") or 0))
-    why = _unplayable(path, fmt.get("format_name", ""), main.get("codec_name", ""))
-    if why:
-        return {"error": why}
     vtags = {k.lower(): v for k, v in (vids[0].get("tags") or {}).items()}
     comment = tags.get("comment") or ""
     meta = {"creationdate": tags.get("com.apple.quicktime.creationdate"),
@@ -521,7 +529,17 @@ def probe(path: str) -> dict:
         duration = float(fmt.get("duration") or vids[0].get("duration") or 0)
     except ValueError:
         duration = 0.0
-    return {"duration": round(duration, 4), "meta": meta}
+    duration = round(duration, 4)
+    try:
+        how = _readable(path, fmt.get("format_name", ""), main, convert)
+    except V.ConvertError as e:
+        return {"error": str(e), "retry": e.retry}
+    except OSError as e:
+        return {"error": C.os_error(e), "retry": True}
+    if how is False:
+        return {"duration": duration, "meta": meta, "convertible": True, "error": f"macOS cannot play this kind of video ({main.get('codec_name') or 'unknown'} in "
+                f"{Path(path).suffix.lower()}) until it is converted. Automatic conversion is off in Settings → Library folders"}
+    return {"duration": duration, "meta": meta, **({} if how is True else {"converted": how})}
 
 
 def _new_id(name: str, fp: str, taken: set[str]) -> str:
@@ -553,7 +571,7 @@ class Scanner:
 
     def status(self) -> dict:
         with self.lock:
-            return json.loads(json.dumps(self.st))
+            return {**json.loads(json.dumps(self.st)), "converting": V.active()}
 
     def start(self, projects) -> dict:
         """projects: the list of projects, or better a function giving it (see _moving)."""
@@ -607,7 +625,8 @@ def scan(projects, progress=lambda **kw: None) -> dict:
                     pass
         by_path = {e["path"]: i for i, e in clips.items()}
         dup_of = {q["path"]: q for e in clips.values() for q in _dups(e)}
-        todo = []
+        todo, asked, auto = [], set(), ST.get()["convertVideos"]
+        allowed = auto or {e["converted"] for e in clips.values() if e.get("converted")}   # one of these that moved needs no new permission
         for p, (size, mtime) in found.items():
             i = by_path.get(p)
             if i and clips[i]["size"] == size and clips[i]["mtime"] == mtime:
@@ -616,7 +635,10 @@ def scan(projects, progress=lambda **kw: None) -> dict:
             if q and not i and (q.get("size"), q.get("mtime")) == (size, mtime):
                 continue   # a known, unchanged duplicate of a catalogued clip
             u = unreadable.get(p)
-            if u and not u.get("retry") and not _refused(u["error"]) and u["size"] == size and u["mtime"] == mtime:
+            if u and u.get("convert"):   # the person asked for this one
+                asked.add(p)
+            if u and u.get("reader") == READER and not u.get("retry") and not (auto and u.get("convertible")) \
+                    and not _refused(u["error"]) and u["size"] == size and u["mtime"] == mtime:
                 continue
             todo.append(p)
     known = len(found) - len(todo)
@@ -625,14 +647,14 @@ def scan(projects, progress=lambda **kw: None) -> dict:
     probed: dict[str, dict] = {}
     if todo:
         with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as ex:
-            futs = {ex.submit(probe, p): p for p in todo}
+            futs = {ex.submit(probe, p, p in asked or allowed): p for p in todo}
             for n, f in enumerate(as_completed(futs), 1):
                 probed[futs[f]] = f.result()
                 if n % 10 == 0 or n == len(todo):
                     progress(probed=n, scanned=known + n)
 
     progress(phase="saving")
-    out = _moving(projects, lambda: _merge(found, probed, set(lib)))   # clips whose month changed (file time, changed file) take their picks
+    out = _moving(projects, lambda: _merge(found, probed, set(lib), asked))   # clips whose month changed (file time, changed file) take their picks
     ST.add_cameras(k for k in out.pop("cams") if k)
     return {**out, "errors": errors}
 
@@ -643,13 +665,16 @@ def _refresh_file(entry, fields):
     if (entry["size"], entry["mtime"]) != (fields["size"], fields["mtime"]):
         entry["cacheVersion"] = entry.get("cacheVersion", 0) + 1
     entry.update(fields)
+    if not fields.get("converted"):
+        entry.pop("converted", None)
 
 
-def _merge(found: dict, probed: dict, lib: set | None = None) -> dict:
+def _merge(found: dict, probed: dict, lib: set | None = None, asked=()) -> dict:
     """The saving half of scan(), with the lock held: probed files become new, changed or moved clips or duplicates;
     clips whose file is gone are marked missing. Settings are read now (they may have changed during the probing).
     lib = the paths of `found` that are inside a library folder (all of them when not given); the others are videos
-    brought in from elsewhere (add_file), which stay "outside" until their file is found in a library folder."""
+    brought in from elsewhere (add_file), which stay "outside" until their file is found in a library folder.
+    asked = the unreadable files this scan was asked to convert."""
     lib = set(found) if lib is None else lib
     s, tz = ST.get(), ST.tz()
     people = {p["id"] for p in s["people"]}
@@ -663,7 +688,8 @@ def _merge(found: dict, probed: dict, lib: set | None = None) -> dict:
     fp_index = {}
     for i, e in clips.items():
         fp_index.setdefault(e["fp"], i)
-    present = {i for i, e in clips.items() if e["path"] in found and e["path"] not in probed}
+    # A file that was replaced by one that cannot be read is not that clip any more.
+    present = {i for i, e in clips.items() if e["path"] not in probed and found.get(e["path"]) == (e["size"], e["mtime"])}
     for p in sorted(probed):
         info = probed[p]
         size, mtime = found[p]
@@ -671,10 +697,14 @@ def _merge(found: dict, probed: dict, lib: set | None = None) -> dict:
             e = clips[dup_owner[p]]
             e["duplicates"] = [q for q in _dups(e) if q["path"] != p]
         if "error" in info:
-            unreadable[p] = {"size": size, "mtime": mtime, "error": info["error"]}
-            if info.get("retry"):
-                unreadable[p]["retry"] = True
-            failed.append({"path": p, "error": info["error"]})
+            old = unreadable.get(p) or {}
+            ignored = old.get("ignored") and (old["size"], old["mtime"]) == (size, mtime)   # until the file changes
+            unreadable[p] = {"size": size, "mtime": mtime, "error": info["error"], "reader": READER,
+                             **{k: True for k in ("retry", "convertible") if info.get(k)}, **({"ignored": True} if ignored else {})}
+            if old.get("convert") and p not in asked:   # asked for while this scan was running: the next one does it
+                unreadable[p].update(retry=True, convert=True)
+            if not ignored:
+                failed.append({"path": p, "error": info["error"]})
             continue
         unreadable.pop(p, None)
         meta, dur = info["meta"], info["duration"]
@@ -683,7 +713,7 @@ def _merge(found: dict, probed: dict, lib: set | None = None) -> dict:
         cam = camera_key(meta)
         cams.add(cam)
         fields = {"path": p, "size": size, "mtime": mtime, "duration": dur, "meta": meta, "fp": fp,
-                  "cameraKey": cam, "date": date, "time": tm, "dateSource": src}
+                  "cameraKey": cam, "date": date, "time": tm, "dateSource": src, **({"converted": info["converted"]} if info.get("converted") else {})}
         i = by_path.get(p)
         if i:   # same path, file content changed: same clip, fresh metadata
             _refresh_file(clips[i], fields)
@@ -730,11 +760,39 @@ def _merge(found: dict, probed: dict, lib: set | None = None) -> dict:
             e["missing"] = True
         if e.get("outside") and e["path"] in lib:   # its folder is a library folder now: a clip like any other
             del e["outside"]
-    for p in [p for p in unreadable if p not in found]:
+    for i in present:
+        unreadable.pop(clips[i]["path"], None)
+    away = [f for f in s["folders"] if not os.path.isdir(f)]   # a drive that is not connected: what was ignored on it stays so
+    for p in [p for p, u in unreadable.items() if p not in found and not (u.get("ignored") and _under(p, away))]:
         del unreadable[p]
     mine = [e for e in clips.values() if not e.get("outside")]
     return {**counts, "missing": sum(1 for e in mine if e.get("missing")), "failed": failed,
             "clips": sum(1 for e in mine if not e.get("missing")), "cams": cams}
+
+
+# ---------------------------------------------------------------- files that could not be read
+def rejected(paths: list[str], action: str) -> None:
+    """What the person decided about files that could not be read. "retry": the next scan reads them again, and
+    converts them if that is what they need, whatever the settings say. "ignore": they are no longer reported,
+    until the file changes. Paths that are not on the list any more are passed over."""
+    if action not in ("retry", "ignore"):
+        raise ValueError("The action must be retry or ignore")
+    with _lock:
+        d = _load()
+        before = d["unreadable"]
+        d["unreadable"] = copy.deepcopy(before)
+        for p in paths:
+            if u := d["unreadable"].get(p):
+                if action == "ignore":
+                    u["ignored"] = True
+                else:
+                    u.pop("ignored", None)
+                    u["retry"] = u["convert"] = True
+        try:
+            _save()
+        except BaseException:
+            d["unreadable"] = before
+            raise
 
 
 # ---------------------------------------------------------------- videos from outside the library folders
@@ -767,7 +825,7 @@ def add_file(path: str, projects, info: dict | None = None) -> dict:
         for e in _load()["clips"].values():
             if not e.get("missing") and (e["path"] == p or any(q["path"] == p for q in _dups(e))):
                 return copy.deepcopy(e)
-    info = info or probe(p)
+    info = info or probe(p, True)   # chosen by hand: that is permission enough to convert it
     if "error" in info:
         raise ValueError(f"{name} could not be read as a video: {info['error']}")
 
@@ -775,13 +833,14 @@ def add_file(path: str, projects, info: dict | None = None) -> dict:
         s, tz = ST.get(), ST.tz()
         d = _load()
         clips = d["clips"]
+        d["unreadable"].pop(p, None)
         meta, dur = info["meta"], info["duration"]
         fp = fingerprint(st.st_size, dur, meta)
         date, tm, src = derive_when(meta, st.st_mtime, tz)
         cam = camera_key(meta)
         inside = _under(p, s["folders"])
         fields = {"path": p, "size": st.st_size, "mtime": st.st_mtime, "duration": dur, "meta": meta, "fp": fp,
-                  "cameraKey": cam, "date": date, "time": tm, "dateSource": src}
+                  "cameraKey": cam, "date": date, "time": tm, "dateSource": src, **({"converted": info["converted"]} if info.get("converted") else {})}
         e = next((x for x in clips.values() if x["path"] == p), None) or next((x for x in clips.values() if x["fp"] == fp), None)
         if e and (e["path"] == p or e.get("missing") or not os.path.isfile(e["path"]) or (e.get("outside") and inside)):   # that clip, found (again) here
             _refresh_file(e, fields)
@@ -845,13 +904,14 @@ def find_dropped(name: str, size: int, projects, where=spotlight) -> dict | None
     if hits:
         return hits[0] if len(hits) == 1 else None
     paths = where(name, size)[:8]
-    probes = {p: probe(p) for p in paths}
-    fps = {fingerprint(os.stat(p).st_size, i["duration"], i["meta"]) for p, i in probes.items() if "error" not in i}
-    if len(fps) != 1 or any("error" in i for i in probes.values()):
+    probes = {p: probe(p, False) for p in paths}   # only the one that is used gets converted
+    good = {p: i for p, i in probes.items() if "error" not in i or i.get("convertible")}
+    fps = {fingerprint(os.stat(p).st_size, i["duration"], i["meta"]) for p, i in good.items()}
+    if len(fps) != 1 or len(good) != len(probes):
         return None
     folders = ST.folders()
     p = next((x for x in paths if _under(x, folders)), paths[0])   # copies of one video: the one in the library, if any
-    return add_file(p, projects, probes[p])
+    return add_file(p, projects, None if "error" in probes[p] else probes[p])
 
 
 scanner = Scanner()

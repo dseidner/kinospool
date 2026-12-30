@@ -1,4 +1,5 @@
-"""Library settings in <data folder>/library/settings.json: source folders, people, camera -> person, home timezone.
+"""Library settings in <data folder>/library/settings.json: source folders, people, camera -> person, home timezone,
+and whether videos macOS cannot open are converted (convert.py).
 They describe the machine and the footage, so every project shares them. What a video looks like, which clips a
 project shows and its render quality are the project's (project.py)."""
 from __future__ import annotations
@@ -32,7 +33,7 @@ def system_timezone(link: str = "/etc/localtime") -> str:
 def defaults() -> dict:
     """What a new library starts with: no folders, nobody, no cameras (the scan adds the ones it finds, unassigned),
     and the machine's own time zone."""
-    return {"folders": [], "people": [], "cameras": {}, "homeTimezone": system_timezone()}
+    return {"folders": [], "people": [], "cameras": {}, "homeTimezone": system_timezone(), "convertVideos": True}
 
 
 def path() -> Path:
@@ -91,7 +92,7 @@ def _load(raw: bytes) -> dict:
             except ValueError as e:
                 _warn(f"leaving out a folder: {e}")
         out = validate({"folders": kept}, out)
-    for k in ("people", "cameras", "homeTimezone"):   # people before cameras, which refer to them
+    for k in ("people", "cameras", "homeTimezone", "convertVideos"):   # people before cameras, which refer to them
         if k in doc:
             try:
                 out = validate({k: doc[k]}, out)
@@ -209,6 +210,10 @@ def validate(doc: dict, base: dict) -> dict:
         except Exception:
             raise ValueError(f"unknown timezone: {tz!r}")
         out["homeTimezone"] = str(tz)
+    if "convertVideos" in doc:
+        if not isinstance(doc["convertVideos"], bool):
+            raise ValueError("convertVideos must be true or false")
+        out["convertVideos"] = doc["convertVideos"]
     return out
 
 

@@ -340,7 +340,9 @@ async function boot() {
   if (scan.state === 'scanning' && !S.months.some((x) => x.files)) {   // first run: nothing catalogued yet
     $('#days').replaceChildren(h('div', { class: 'loading-big' }, 'Scanning the library folders for clips…'));
     await waitForScan(scan);
+    await loadCatalog();
     await loadMonths();
+    reportRejected(false);
   } else if (scan.state === 'scanning') scanBusy = true;
   const fromHash = location.hash.slice(1);
   const valid = (m) => S.months.some((x) => x.month === m && monthAvailable(x));

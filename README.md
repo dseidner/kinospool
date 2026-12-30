@@ -56,7 +56,8 @@ scan again.
 ## Limits
 
 - Tested only on macOS 27 so far.
-- Reads `.mp4` and `.mov`. Most `.mkv`, `.webm` and `.avi` files need converting first.
+- Reads `.mp4` and `.mov` directly. Videos macOS can't play, such as most `.mkv`, `.webm` and `.avi` files, are converted
+  to a copy in the app's cache first, which takes time and disk space.
 - Portrait (9:16) or landscape (16:9) only.
 - Output is 30 fps SDR, H.265, up to 4K. HDR clips are converted to SDR.
 - The interface and date labels are English only.

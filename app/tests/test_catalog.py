@@ -214,13 +214,186 @@ class Catalog(B.Case):
         self.addCleanup(gone)
         return path
 
-    def test_11b_video_macos_cannot_play(self):
-        path = self._made("other.mkv", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")
-        failed, = K.scan(B.PROJECTS)["failed"]
-        self.assertEqual(failed["path"], str(path))
-        self.assertIn("h264 in .mkv", failed["error"])
-        self.assertIn("Convert it to an .mp4", failed["error"])
-        self.assertNotIn(str(path), [e["path"] for e in K.entries(True)])
+    def _clip(self, path):
+        e = next(e for e in K.entries(True) if e["path"] == str(path))
+        self.assertTrue(e.get("converted"))
+        return L.get_clip(e["id"])
+
+    def test_11b_video_macos_cannot_play_is_converted(self):
+        from osad import media as M
+        from osad import storage
+        for name, codecs, codec in (("vp9.webm", ["-c:v", "libvpx-vp9", "-cpu-used", "8", "-c:a", "libopus"], "vp9"),   # same packets
+                                    ("other.mkv", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"], "h264"),
+                                    ("old.webm", ["-c:v", "libvpx", "-c:a", "libopus"], "hevc")):                       # encoded again
+            with self.subTest(name):
+                path = self._made(name, *codecs)
+                before = path.read_bytes(), path.stat().st_mtime_ns
+                res = K.scan(B.PROJECTS)
+                self.assertEqual((res["new"], res["failed"]), (1, []))
+                clip = self._clip(path)
+                self.assertEqual((clip.date, clip.path), ("2031-01-25", str(path)))
+                self.assertIsNotNone(clip.audio_index)
+                self.assertAlmostEqual(clip.duration, 1, delta=0.05)
+                self.assertEqual(L._probe(clip.file)["streams"][0]["codec_name"], codec)
+                self.assertGreater(M.ensure_frame(clip, 10).stat().st_size, 0)
+                self.assertFalse(M.measure_loudness(clip, 0, 20)["silent"])
+                storage.clear("previews")
+                self.assertFalse(any(C.CONVERTED_DIR.iterdir()))
+                M.make_proxy(clip)   # the copy is made again when it is needed
+                self.assertTrue(os.path.isfile(clip.file))
+                self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def test_11ba_conversion_switched_off(self):
+        ST.update({"convertVideos": False})
+        self.addCleanup(ST.update, {"convertVideos": True})
+        path = self._made("asked.mkv", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")
+
+        def listed():
+            return [(u["path"], u["convertible"], u["ignored"]) for u in K.summary()["unreadable"]]
+        self.assertIn("h264 in .mkv", K.scan(B.PROJECTS)["failed"][0]["error"])
+        K.rejected([str(path)], "ignore")
+        K.scan(B.PROJECTS)
+        self.assertEqual(listed(), [(str(path), True, True)])
+        K.rejected([str(path)], "retry")   # Convert, for this file
+        self.assertEqual(K.scan(B.PROJECTS)["new"], 1)
+        self.assertEqual(listed(), [])
+        moved = path.rename(path.with_name("asked_moved.mkv"))
+        self.addCleanup(moved.unlink, missing_ok=True)
+        self.assertEqual(K.scan(B.PROJECTS)["reattached"], 1, "a converted clip that moved needs no new permission")
+        self._clip(moved)
+        moved.unlink()
+        path = self._made("later.mkv", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", "0.5")
+        self.assertEqual(len(K.scan(B.PROJECTS)["failed"]), 1)
+        ST.update({"convertVideos": True})
+        self.assertEqual(K.scan(B.PROJECTS)["new"], 1, "switched on: the ones waiting are converted")
+
+    def test_11bb_files_an_older_version_rejected_are_tried_again(self):
+        path = self._made("google.mkv", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")
+        st = path.stat()
+        K._load()["unreadable"][str(path)] = {"size": st.st_size, "mtime": st.st_mtime, "error": "macOS cannot play this kind of video"}
+        self.assertEqual(K.scan(B.PROJECTS)["new"], 1)
+
+    def test_11bc_ignored_until_the_file_changes(self):
+        path = SRC / "bad.mp4"
+        path.write_bytes(b"not a video")
+        self.addCleanup(lambda: (path.unlink(missing_ok=True), K.scan(B.PROJECTS)))
+        K.scan(B.PROJECTS)
+        K.rejected([str(path)], "ignore")
+        K._load()["unreadable"][str(path)]["retry"] = True   # read again, as after a refusal, and still ignored
+        self.assertEqual(K.scan(B.PROJECTS)["failed"], [])
+        path.write_bytes(b"still not a video")
+        self.assertEqual([f["path"] for f in K.scan(B.PROJECTS)["failed"]], [str(path)])
+
+    def _picture(self, name, colour, *codecs, size="160x90", seconds=1):
+        import subprocess
+        path = SRC / name
+        subprocess.run([C.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"color={colour}:s={size}:r=30:d={seconds}",
+                        *(codecs or ("-c:v", "libx264", "-pix_fmt", "yuv420p")), str(path)], check=True)
+        self.addCleanup(lambda: (path.unlink(missing_ok=True), K.scan(B.PROJECTS), K.forget_missing()))
+        return path
+
+    def _seen(self, clip):
+        """The colour in the middle of the clip's first frame, as the app decodes it."""
+        from PIL import Image
+        from osad import media as M
+        with Image.open(M.ensure_frame(clip, 0)) as im:
+            return max(zip(im.convert("RGB").getpixel((im.width // 2, im.height // 2)), "RGB", strict=True))[1]
+
+    def test_11bd_a_replaced_file_never_shows_an_older_conversion(self):
+        big = 1 << 16
+        for colour, when, want in (("red", 2_000_000_000, "R"), ("lime", 2_000_000_100, "G"), ("blue", 2_000_000_000, "B")):
+            path = self._picture("same.mkv", colour)
+            with open(path, "ab") as f:   # equal sizes, and the times come round again
+                f.write(b"\0" * (big - path.stat().st_size))
+            os.utime(path, (when, when))
+            K.scan(B.PROJECTS)
+            self.assertEqual(self._seen(self._clip(path)), want)
+
+    def test_11be_a_rejected_replacement_stays_out(self):
+        path = self._picture("swap.mkv", "red")
+        K.scan(B.PROJECTS)
+        ST.update({"convertVideos": False})
+        self.addCleanup(ST.update, {"convertVideos": True})
+        self._picture("swap.mkv", "blue", seconds=3)
+        for _ in range(2):
+            K.scan(B.PROJECTS)
+            self.assertTrue(next(e for e in K.entries(True) if e["path"] == str(path)).get("missing"))
+
+    def test_11bf_a_converted_clip_moves_without_its_copy(self):
+        from osad import storage
+        path = self._picture("walk.mkv", "red")
+        K.scan(B.PROJECTS)
+        name = self._clip(path).name
+        ST.update({"convertVideos": False})
+        self.addCleanup(ST.update, {"convertVideos": True})
+        storage.clear("previews")
+        moved = path.rename(path.with_name("walked.mkv"))
+        self.addCleanup(moved.unlink)
+        self.assertEqual(K.scan(B.PROJECTS)["reattached"], 1)
+        self.assertEqual(self._clip(moved).name, name)
+
+    def test_11bg_convert_asked_for_during_a_scan_is_not_lost(self):
+        from unittest.mock import patch
+        ST.update({"convertVideos": False})
+        self.addCleanup(ST.update, {"convertVideos": True})
+        path = self._picture("busy.mkv", "red")
+        K.scan(B.PROJECTS)
+        K._load()["unreadable"][str(path)]["reader"] = 0   # read again by the next scan
+        real = K.probe
+
+        def probe(p, convert=None):
+            res = real(p, convert)
+            K.rejected([p], "retry")
+            return res
+        with patch.object(K, "probe", probe):
+            self.assertEqual(K.scan(B.PROJECTS)["new"], 0)
+        self.assertEqual(K.scan(B.PROJECTS)["new"], 1)
+
+    def test_11bh_a_file_added_by_hand_is_converted_and_leaves_the_list(self):
+        ST.update({"convertVideos": False})
+        self.addCleanup(ST.update, {"convertVideos": True})
+        path = self._picture("byhand.mkv", "red")
+        K.scan(B.PROJECTS)
+        self.assertTrue(K.add_file(str(path), B.PROJECTS)["converted"])
+        self.assertEqual(K.summary()["unreadable"], [])
+
+    def test_11bi_pictures_the_app_would_misread(self):
+        for name, codecs, size, want in (
+                ("hev1.mp4", ("-c:v", "libx265", "-x265-params", "log-level=0", "-pix_fmt", "yuv420p", "-tag:v", "hev1"), "160x90", (160, 90)),
+                ("odd.webm", ("-c:v", "libvpx-vp9", "-cpu-used", "8"), "161x91", (160, 90)),
+                ("wide.mkv", ("-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "setsar=4/3"), "144x108", (192, 108))):
+            with self.subTest(name):
+                path = self._picture(name, "red", *codecs, size=size)
+                K.scan(B.PROJECTS)
+                clip = self._clip(path)
+                self.assertEqual((clip.upright_w, clip.upright_h), want)
+                self.assertEqual(self._seen(clip), "R")
+
+    def test_11bj_sound_that_starts_late_stays_in_step(self):
+        import subprocess
+        path = SRC / "late.mkv"
+        subprocess.run([C.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=160x90:r=30:d=2", "-itsoffset", "0.5", "-f", "lavfi",
+                        "-i", "sine=440:d=1.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True)
+        self.addCleanup(lambda: (path.unlink(missing_ok=True), K.scan(B.PROJECTS), K.forget_missing()))
+        K.scan(B.PROJECTS)
+        pcm = subprocess.check_output([C.FFMPEG, "-v", "error", "-i", self._clip(path).file, "-map", "0:a", "-ac", "1", "-ar", "48000",
+                                       "-f", "s16le", "-"])
+        first = next(i for i in range(0, len(pcm), 2) if abs(int.from_bytes(pcm[i:i + 2], "little", signed=True)) > 500) / 2 / 48000
+        self.assertAlmostEqual(first, 0.5, delta=0.04)
+
+    def test_11bk_ignored_files_on_a_drive_that_is_away(self):
+        drive = SRC.parent / "drive"
+        drive.mkdir()
+        (drive / "bad.mp4").write_bytes(b"not a video")
+        ST.update({"folders": [str(SRC), str(drive)]})
+        self.addCleanup(lambda: (ST.update({"folders": [str(SRC)]}), shutil.rmtree(drive, ignore_errors=True), K.scan(B.PROJECTS)))
+        K.scan(B.PROJECTS)
+        K.rejected([str(drive / "bad.mp4")], "ignore")
+        away = drive.rename(SRC.parent / "away")
+        K.scan(B.PROJECTS)
+        away.rename(drive)
+        self.assertEqual(K.scan(B.PROJECTS)["failed"], [])
+        self.assertEqual([u["ignored"] for u in K.summary()["unreadable"]], [True])
 
     def test_11c_file_that_was_refused_is_read_once_allowed(self):
         path = self._made("private.mov", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")

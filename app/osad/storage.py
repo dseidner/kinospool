@@ -21,7 +21,8 @@ def _folders(kind):
         return [(C.PROXY_DIR, _STEM + r"\.mp4"),
                 (C.STRIP_DIR, _STEM + r"(?:\.dense)?\.jpg"),
                 (C.FRAME_DIR, _STEM + r"\.f[0-9]+\.jpg"),
-                (C.LOOP_DIR, _STEM + r"\.f[0-9]+n[0-9]+h[0-9]+s?\.mp4")]
+                (C.LOOP_DIR, _STEM + r"\.f[0-9]+n[0-9]+h[0-9]+s?\.mp4"),
+                (C.CONVERTED_DIR, r"[0-9a-f]{20}\.mp4")]
     raise ValueError("Only previews and trimmed copies can be cleared.")
 
 

@@ -20,6 +20,9 @@ import Vision
 func eprint(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 func fail(_ s: String) -> Never { eprint("osadav: " + s); exit(1) }
 
+// macOS has a VP9 decoder that a program must ask for (Google Photos hands out VP9).
+VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+
 let argv = CommandLine.arguments
 guard argv.count >= 3 else { fail("usage: osadav info|decode <src> [options]") }
 let cmd = argv[1], srcPath = argv[2]
