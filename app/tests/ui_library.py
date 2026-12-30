@@ -1,8 +1,9 @@
 """What happens to existing picks when the set of clips changes."""
 import json
 import re
+import subprocess
 
-from .ui import B, UI, expect
+from .ui import B, UI, expect, http
 
 
 def edit_list(month):
@@ -206,3 +207,83 @@ class OtherShape(UI):
         self.page.route(f"**/month/{B.JAN}*", month)
         self.page.reload()
         expect(self.page.locator("#days .clip .nosound").first).to_have_attribute("title", re.compile("apac.*silent in the video"))
+
+
+class HiddenShape(UI):
+    """A vertical project: h_b.mov (January 6) is the horizontal clip."""
+    def seed(self):
+        B.set_video(show="auto")
+        self.addCleanup(B.set_video, show="all")
+
+    def setUp(self):
+        super().setUp()
+        self.switch = self.page.locator("#shapeToggle")
+        self.toast = self.page.locator("#toast")
+
+    def film(self, name, size):
+        subprocess.run([B.C.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=30:d=1", "-metadata",
+                        "creation_time=2031-01-25T12:00:00Z", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(B.SOURCE / name)], check=True)
+
+    def test_switch_shows_and_hides_them_and_keeps_undo(self):
+        expect(self.switch).to_have_text("Show horizontal (1)")
+        expect(self.card("h_b.mov")).to_have_count(0)
+        self.card("v_a.mov").locator(".pickbtn").click()
+        self.saved()
+        self.switch.locator(".sw").click()
+        expect(self.card("h_b.mov")).to_be_visible()
+        expect(self.switch.locator("input")).to_be_checked()
+        self.assertEqual(json.loads((B.PROJ.dir / "project.json").read_text())["video"]["show"], "all")
+        self.key("Meta+z")
+        expect(self.rows).to_have_count(0)
+        self.key("Meta+Shift+z")
+        expect(self.rows).to_have_count(1)
+
+        self.card("h_b.mov").locator(".pickbtn").click()
+        expect(self.rows).to_have_count(2)
+        self.saved()
+        self.switch.locator(".sw").click()   # a picked clip stays
+        expect(self.switch.locator("input")).not_to_be_checked()
+        expect(self.card("h_b.mov")).to_be_visible()
+        self.page.reload()
+        expect(self.card("h_b.mov")).to_be_visible()
+        self.assertEqual(json.loads((B.PROJ.dir / "project.json").read_text())["video"]["show"], "auto")
+
+    def test_hiding_drops_undo_steps_that_need_a_hidden_clip(self):
+        self.switch.locator(".sw").click()
+        card = self.card("h_b.mov")
+        card.locator(".pickbtn").click()
+        expect(self.rows).to_have_count(1)
+        self.key("Meta+z")   # the redo step now picks a clip that is about to be hidden
+        expect(self.rows).to_have_count(0)
+        self.saved()
+        self.switch.locator(".sw").click()
+        expect(card).to_have_count(0)
+        self.key("Meta+Shift+z")
+        expect(self.rows).to_have_count(0)
+        self.assertEqual(self.errors, [])
+
+    def test_scan_says_a_new_clip_is_hidden(self):
+        self.film("wide.mp4", "160x90")
+        self.page.locator("#rescanBtn").click()
+        expect(self.toast).to_contain_text("1 new clip is hidden because it is horizontal")
+        expect(self.switch).to_have_text("Show horizontal (2)")
+        self.toast.get_by_role("button", name="Show").click()
+        card = self.card("wide.mp4")
+        expect(card.get_by_text("NEW", exact=True)).to_be_visible()
+        expect(card).to_be_in_viewport()
+
+    def test_clip_added_while_the_page_was_closed(self):
+        self.film("wide.mp4", "160x90")   # as the scan at start-up adds it, before the page opens
+        http.call("POST", "/api/scan", base=self.url)
+        http.wait_for(lambda: http.call("GET", "/api/scan", base=self.url)[1]["state"] == "done", "scan")
+        self.page.reload()
+        expect(self.toast).to_contain_text("1 new clip is hidden because it is horizontal")
+        self.page.reload()   # said once
+        expect(self.switch).to_have_text("Show horizontal (2)")
+        expect(self.toast).to_be_hidden()
+
+    def test_a_visible_new_clip_has_no_such_message(self):
+        self.film("tall.mp4", "90x160")
+        self.page.locator("#rescanBtn").click()
+        expect(self.toast).to_contain_text("1 new clip")
+        expect(self.toast).not_to_contain_text("hidden")

@@ -72,7 +72,7 @@ function refresh(opts = {}) {
   for (const x of sugCards) renderCardSuggestions(x.card, x.c, x.sugs, x.cue, x.W);
   const nh = S.edits.hidden.filter((x) => S.clips.has(x)).length;
   const hc = $('#hiddenCount');
-  if (hc) hc.textContent = nh ? `${nh} clip${nh > 1 ? 's' : ''} removed from the timeline` : 'No clips removed';
+  if (hc) hc.textContent = nh ? ` (${nh})` : '';
   for (const b of $$('.ds')) {
     const day = S.view.days.find((x) => x.date === b.dataset.date);
     const live = day.clips.filter((c) => !isHidden(c.name)).length;

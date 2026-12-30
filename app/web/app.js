@@ -63,6 +63,7 @@ const S = {
   sug: null,      // pick suggestions for this month: {optedIn, running, total, done, active, results: {name: [..]}}
   showSug: true,
   skim: null,     // hover-to-skim overlay: {name, t}; never touches selection, cue, picks, undo or saving
+  hiddenNew: null,   // {month, names}: clips that arrived but are hidden for their shape, until a message says so
   sel: new Set(), selAnchor: null,   // multi-selected clip cards (names), for bulk remove / date / person changes
 };
 

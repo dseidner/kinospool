@@ -344,6 +344,64 @@ $('#sbReset').addEventListener('click', () => changeOverrides({ ids: chosen(), c
 $('#sbClear').addEventListener('click', clearChosen);
 $('#pWhen').addEventListener('click', (e) => { const T = target(); if (T && !S.skim) openClipEditor(T.clip.name, e.currentTarget); });
 
+// ---- the clips of the shape the project does not show
+const autoShape = () => (S.project.video.aspect === '16:9' ? 'horizontal' : 'vertical');
+const otherShape = (shape) => (shape === 'vertical' ? 'horizontal' : 'vertical');
+let shownShape = null;   // {project, shape}: what the switch goes back to
+const mainShape = () => (S.view.orientation !== 'all' ? S.view.orientation
+  : shownShape?.project === S.project.id ? shownShape.shape : autoShape());
+function renderShapeToggle() {
+  const v = S.view, all = v.orientation === 'all', shape = mainShape();
+  const n = all ? [...S.clips.values()].filter((c) => c.vertical !== (shape === 'vertical')).length : v.hiddenOrientation;
+  $('#shapeToggle').hidden = !n;
+  $('#showShape').checked = all;
+  $('#shapeLabel').textContent = `Show ${otherShape(shape)}` + (all ? '' : ` (${n})`);
+}
+// Show or hide them, keeping the day on screen where it is. names: new ones to mark and go to.
+let shapeBusy = false;
+async function showOtherShape(on, names = []) {
+  if (shapeBusy || S.opening || S.conflict || !S.month) { renderShapeToggle(); return; }
+  shapeBusy = true;
+  try {
+    const shape = mainShape(), month = S.month;
+    const top = $$('#days .day').find((d) => d.getBoundingClientRect().bottom > 140), at = top?.getBoundingClientRect().top;
+    if (on) shownShape = { project: S.project.id, shape };
+    if (on !== (S.view.orientation === 'all')) {
+      S.project = await apiJson(pUrl('/api/project'), jsonReq('PUT', { video: { show: on ? 'all' : shape === autoShape() ? 'auto' : shape } }));
+      for (const n of names) S.rescanNew.add(n);
+      await openMonth(month, { rescan: true, markNew: false, shape: true });
+      renderSet();
+    }
+    const card = names.map(cardOf).find(Boolean);
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else if (top && S.month === month) window.scrollBy(0, document.getElementById(top.id).getBoundingClientRect().top - at);
+  } catch (e) { toast('Could not change which clips are shown: ' + e.message); }
+  finally { shapeBusy = false; if (S.view) renderShapeToggle(); }
+}
+$('#showShape').addEventListener('change', (e) => showOtherShape(e.target.checked));
+
+// Which clips of a month this browser has seen, shown or hidden, so that one that arrives hidden can be pointed out
+// however it got there: a scan started here, the one at start-up, or one in another tab.
+function noticeHidden() {
+  const v = S.view, key = `osad.seen.${S.project.id}.${S.month}`, names = [...S.clips.keys(), ...v.hiddenNames];
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem(key)); } catch {}
+  try { localStorage.setItem(key, JSON.stringify(names)); } catch {}
+  if (S.hiddenNew?.month !== S.month) S.hiddenNew = { month: S.month, names: [] };
+  const known = new Set(Array.isArray(seen) ? seen : names);   // the first visit has nothing to compare with
+  const hidden = new Set(v.hiddenNames);
+  S.hiddenNew.names = [...new Set([...S.hiddenNew.names, ...v.hiddenNames.filter((n) => !known.has(n))])].filter((n) => hidden.has(n));
+}
+// {text, show} about the new clips that are hidden, once; null when there are none.
+function takeHiddenNew() {
+  const names = S.hiddenNew?.month === S.month ? S.hiddenNew.names : [];
+  if (!names.length) return null;
+  S.hiddenNew = null;
+  const one = names.length === 1;
+  return { text: `${plural(names.length, 'new clip')} ${one ? 'is' : 'are'} hidden because ${one ? 'it is' : 'they are'} ${otherShape(mainShape())}`,
+    show: () => { if (S.cull) closeCull(); showOtherShape(true, names); } };
+}
+
 function buildDays() {
   const v = S.view;
   hideSugPop();   // its anchor is about to be replaced (mouseleave would never come)
@@ -373,13 +431,15 @@ function buildDays() {
   if (v.hiddenOrientation && !v.shown) {
     frag.prepend(h('div', { class: 'loading-big hidden-shape' },
       `This month has ${plural(v.hiddenOrientation, 'clip')}, all ${v.orientation === 'vertical' ? 'horizontal' : 'vertical'}. The project shows only ${v.orientation} ones.`,
-      h('div', {}, h('button', { class: 'btn', onclick: () => putProject({ video: { show: 'all' } }, 'orient') }, 'Show all clips'))));
+      h('div', {}, h('button', { class: 'btn', onclick: () => showOtherShape(true) }, 'Show all clips'))));
   } else if (v.hiddenOrientation) {
     const other = v.orientation === 'vertical' ? 'horizontal' : 'vertical';
     frag.append(h('div', { class: 'loading-big', style: { padding: '24px 0', fontSize: '12px' } },
-      `${v.shown} ${v.orientation} clip${v.shown === 1 ? '' : 's'} shown · ${v.hiddenOrientation} ${other} clip${v.hiddenOrientation > 1 ? 's' : ''} hidden`));
+      `${v.shown} ${v.orientation} clip${v.shown === 1 ? '' : 's'} shown · ${v.hiddenOrientation} ${other} clip${v.hiddenOrientation > 1 ? 's' : ''} hidden `,
+      h('button', { class: 'btn small', onclick: () => showOtherShape(true) }, 'Show')));
   }
   $('#days').replaceChildren(frag);
+  renderShapeToggle();
   $$('.clip').forEach((el) => stripObserver.observe(el));
   // day strip
   $('#daystrip').replaceChildren(...v.days.map((d) => h('button', {

@@ -5,6 +5,7 @@
 - Use videos macOS can't play, such as VP9 downloads from Google Photos, `.mkv` and `.webm`. The app converts them to a copy
   in its cache. Settings → Library folders can switch this off.
 - After a scan, see which files could not be added and why. Try again, convert or ignore one or all of them.
+- Show or hide the clips of the other shape with a switch above the clips, and hear about it when a new clip is hidden for its shape.
 
 ## 0.1.0 (29 December 2026)
 

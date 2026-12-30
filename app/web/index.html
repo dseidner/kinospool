@@ -38,9 +38,10 @@
     <label class="toggle" id="sugToggle" hidden title="Show the ✦ suggested seconds (the analysis is kept either way)">
       <input type="checkbox" id="showSug"><span class="sw"></span>✦ Suggestions</label>
     <span class="sep" id="sugSep"></span>
-    <span class="hidden-count" id="hiddenCount"></span>
+    <label class="toggle" id="shapeToggle" hidden title="Show the clips of the other shape too. The same setting as Settings → Timeline → Which clips to show">
+      <input type="checkbox" id="showShape"><span class="sw"></span><span id="shapeLabel"></span></label>
     <label class="toggle" title="Show clips you removed from the timeline (dimmed, with a restore button)">
-      <input type="checkbox" id="showHidden"><span class="sw"></span>Show removed</label>
+      <input type="checkbox" id="showHidden"><span class="sw"></span><span><span>Show removed</span><span id="hiddenCount"></span></span></label>
   </div>
   <div class="draft-progress" id="draftProgress" hidden>
     <span role="status" id="draftStatus"></span>

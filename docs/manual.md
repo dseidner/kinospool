@@ -73,6 +73,11 @@ Folders**, then scan again. If the data folder was blocked, restart the app.
 - Pick a month at the top. Each day of the month has a section (empty days show as empty),
   and each visible clip gets a filmstrip. A still placeholder shows until it loads. New projects show clips matching the video shape by default
   (`video.show` can be auto, vertical, horizontal or all). Picked clips stay visible in either orientation.
+- **Show horizontal** (or **Show vertical**) above the clips shows the clips of the other shape too, with how many are hidden. It
+  appears when the month has any, and changes the same setting as **Settings → Timeline → Which clips to show**.
+- When a new clip is hidden for its shape, the message after a scan says so and **Show** goes to it. A clip that was added
+  while the page was closed is pointed out when you open its month. The browser remembers which clips it has seen, so it
+  says this once, and not in the first visit to a month.
 - **Click a frame** to preview: it loops one second from that frame in the preview ("Previewing · not picked"). Nothing
   is added until you press **+ Pick** (on the clip, in the panel, or `Enter` / `P`). If the clip already has picks, the
   button says **+ Pick again** (another pick from the same clip) and the panel offers **Move #N here** (moves that

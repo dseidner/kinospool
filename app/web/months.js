@@ -73,7 +73,7 @@ $('#months').addEventListener('scroll', navFade, { passive: true });
 
 // fresh: the server changed this month's edit list (an override moved clips): take it as it is now, never
 // save the local copy over it, and drop undo steps that could bring the old state back (resetUndo).
-async function openMonth(month, { rescan = false, markNew = rescan, fresh = false, resetUndo = false, recover = false } = {}) {
+async function openMonth(month, { rescan = false, markNew = rescan, fresh = false, resetUndo = false, recover = false, shape = false } = {}) {
   if (S.conflict && !recover) {
     history.replaceState(null, '', '#' + S.month);
     toast('Load the latest version before leaving this month.');
@@ -84,7 +84,7 @@ async function openMonth(month, { rescan = false, markNew = rescan, fresh = fals
   const request = S.opening = { month, recover };
   syncEditorFocus();
   try {
-    return await loadMonth(request, rescan, markNew, fresh, resetUndo);
+    return await loadMonth(request, rescan, markNew, fresh, resetUndo, shape);
   } finally {
     if (S.opening === request) {
       S.opening = null;
@@ -93,7 +93,7 @@ async function openMonth(month, { rescan = false, markNew = rescan, fresh = fals
   }
 }
 
-async function loadMonth(request, rescan, markNew, fresh, resetUndo) {
+async function loadMonth(request, rescan, markNew, fresh, resetUndo, shape) {
   const { month } = request;
   endSkim(false);
   if (fresh) { clearTimeout(S.saveTimer); S.dirty = false; }
@@ -155,7 +155,10 @@ async function loadMonth(request, rescan, markNew, fresh, resetUndo) {
   S.orphanWhy = v.setAside || {};
   // undo steps are only valid for the same clips and the same set-aside picks: one taken before a clip came back
   // lacks its picks, so undoing it would delete them
-  if (keep && !resetUndo && keep.names.size === vNames.size && [...keep.names].every((n) => vNames.has(n))
+  // (shape: only which unpicked clips are shown changed. The steps hold as long as every clip they pick is shown.)
+  const sameClips = () => keep.names.size === vNames.size && [...keep.names].every((n) => vNames.has(n));
+  const pickedShown = () => [...keep.undo, ...keep.redo].every((s) => JSON.parse(s).edits.picks.every((p) => vNames.has(p.source)));
+  if (keep && !resetUndo && (shape ? pickedShown() : sameClips())
       && keep.orphans === S.orphans.map((p) => p.id).join()) { S.undo = keep.undo; S.redo = keep.redo; }
   // A pick notification belongs to its undo stack. Date corrections have their own cross-month Undo.
   if (!S.undo.length && toastAction === doUndo) $('#toast').hidden = true;
@@ -177,6 +180,9 @@ async function loadMonth(request, rescan, markNew, fresh, resetUndo) {
   pollProxies();
   renderSuggestUI();
   if (S.sug?.running) pollSuggest();
+  noticeHidden();
+  const hidden = !scanBusy && takeHiddenNew();   // a scan says it in its own message
+  if (hidden) toast(hidden.text, 'Show', hidden.show, 12000);
   return v;
 }
 
@@ -235,10 +241,12 @@ async function rescanMonth(follow = false) {
     const bad = rejectedFiles().length, problems = bad + (s.errors || []).length;
     const lib = s.state === 'error' ? 'Scan failed'
       : `Scanned ${s.total} file${s.total === 1 ? '' : 's'}: ${s.new} new${s.reattached ? `, ${s.reattached} moved` : ''}${s.missing ? `, ${s.missing} missing` : ''}`;
+    const hidden = takeHiddenNew(), auto = follow !== true && canShowRejected();
+    const action = hidden && (auto || !problems) ? hidden.show : problems ? () => (bad ? showRejected() : openSettings('library')) : null;
     toast(`${lib}${problems ? ` · ${plural(problems, 'problem')}` : ''} · ${monthName(S.month)}: `
-      + (added || removed ? `${added} new clip${added === 1 ? '' : 's'}${removed ? `, ${removed} gone` : ''}` : 'no new clips'),
-      problems ? 'Show' : null, () => (bad ? showRejected() : openSettings('library')));
-    if (follow !== true && canShowRejected()) showRejected();
+      + [added || removed ? `${added} new clip${added === 1 ? '' : 's'}${removed ? `, ${removed} gone` : ''}` : hidden ? '' : 'no new clips', hidden?.text].filter(Boolean).join(', '),
+      action && 'Show', action, hidden ? 12000 : 5000);
+    if (auto) showRejected();
     const first = [...S.rescanNew][0];
     if (first) cardOf(first)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) { toast('Scan failed: ' + e.message); }
