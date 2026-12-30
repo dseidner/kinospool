@@ -1,0 +1,31 @@
+# Not a package to publish: this file exists so that one command installs what the app needs.
+#   python3 -m venv .venv && .venv/bin/python -m pip install -e .
+# app/run.sh, app/render and app/check then find .venv on their own.
+[project]
+name = "kinospool"
+version = "0.1.0"
+description = "Pick a moment from each day's clips, frame it, and render the months and the full video. Runs locally on a Mac."
+license = "0BSD"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"   # the harness passes on 3.11 and 3.13; older versions were not tried
+dependencies = [
+    "starlette>=1.10",
+    "uvicorn>=0.54",
+    "pillow>=13.0",
+]
+
+[build-system]
+requires = ["setuptools>=77"]   # 77+ reads the SPDX licence fields above
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = []   # nothing is installed but the dependencies: the code runs from app/
+
+[project.optional-dependencies]
+test = ["playwright==1.66.1"]
+lint = ["ruff==0.17.8"]
+
+[tool.ruff.lint]
+select = ["F", "B"]
+# Keep existing exception context and intentional shortest-input zips.
+ignore = ["B904", "B905"]

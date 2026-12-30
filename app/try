@@ -1,0 +1,45 @@
+#!/bin/zsh
+# Start the editor on throwaway synthetic clips, to try a change by hand:  app/try
+# Its data, clips and pointer file live in a new temporary folder, deleted when it stops (Ctrl-C). It never opens your
+# own library. Port 4420, or OSAD_PORT. app/check runs the tests; docs/checking.md says what to look at.
+set -e
+APP="${0:A:h}"
+export OSAD_PORT="${OSAD_PORT:-4420}"
+[[ "$OSAD_PORT" == 4410 ]] && { echo "app/try: 4410 is the real editor's port; choose another OSAD_PORT" >&2; exit 2; }
+source "$APP/common.zsh"
+osad_python
+cd "$APP"
+osad_build_helper
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/osad-try-XXXXXX")"
+WORK="${WORK:A}"
+SERVER=
+stop() {
+  trap - EXIT INT TERM
+  if [[ -n "$SERVER" ]]; then kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; fi
+  rm -rf "$WORK"
+  exit "${1:-0}"
+}
+trap 'stop $?' EXIT
+trap 'stop 0' INT TERM
+export OSAD_DATA="$WORK/data" OSAD_POINTER="$WORK/pointer.json" OSAD_TRY_CLIPS="$WORK/clips" PYTHONDONTWRITEBYTECODE=1
+mkdir "$OSAD_DATA"
+if [[ "$1" == --first-run ]]; then
+  echo "First run: http://127.0.0.1:$OSAD_PORT/"
+else
+"$PY" - <<'PY'
+import os, shutil
+from tests import fixtures as FX
+from osad import config as C, project as P, settings as ST
+clips = os.environ["OSAD_TRY_CLIPS"]
+shutil.copytree(FX.Fixtures("full", print).dir, clips, copy_function=shutil.copy2)
+P.init_data(C.DATA)
+P.create("demo", "Demo", f"{FX.YEAR}-01-01", f"{FX.YEAR}-12-31", show="vertical")
+P.set_last_project("demo")
+ST.update({"folders": [clips], "homeTimezone": "America/New_York"})
+PY
+echo "Editor on test clips: http://127.0.0.1:$OSAD_PORT/#2031-01"
+echo "Saved picks:          $OSAD_DATA/projects/demo/edits/2031-01.json"
+fi
+"$PY" -m uvicorn osad.server:app --host 127.0.0.1 --port "$OSAD_PORT" --log-level warning &
+SERVER=$!
+wait "$SERVER"

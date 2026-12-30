@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Render a month:  app/render 2026-01 [--project ID] [--data FOLDER] [--edits FILE] [--out FILE]
+APP="${0:A:h}"
+source "$APP/common.zsh"
+osad_python
+osad_build_helper >&2
+PYTHONPATH="$APP" exec "$PY" -m osad.render "$@"

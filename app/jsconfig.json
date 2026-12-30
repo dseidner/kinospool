@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "moduleDetection": "legacy",
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["web/*.js"]
+}

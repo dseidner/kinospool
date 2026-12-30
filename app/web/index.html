@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en" data-session="{{SERVER_SESSION}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{APP_NAME}}</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='9' y='3' width='14' height='26' rx='3' fill='%23ffb547'/></svg>">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="no-project">
+<header class="top" id="top">
+  <div class="brand"><span class="logo"></span><div><div class="title" id="appName" title="{{APP_NAME}}">{{APP_SHORT}}</div><button class="projbtn" id="projBtn" aria-haspopup="menu" aria-expanded="false" title="Switch project, or make a new one" disabled><span id="projName"></span><span class="caret" aria-hidden="true">▾</span></button></div>
+    <div class="proj-menu" id="projMenu" role="menu" hidden></div></div>
+  <span id="sampleNote" hidden>This sample is temporary. Stop the server to clear it.</span>
+  <nav class="months" id="months"></nav>
+  <div class="top-right">
+    <span class="save-state" id="saveState"></span>
+    <button class="ring" id="ring" title=""><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="rt" cx="18" cy="18" r="15.5"/><circle class="rf" cx="18" cy="18" r="15.5"/></svg><span class="rn" id="ringNum"></span></button>
+    <div class="counter" id="counter"></div>
+    <div class="proxy-pill" id="proxyPill" hidden><span class="lbl">Previews</span><span class="bar"><i></i></span><span class="num"></span></div>
+    <button class="btn" id="cullBtn" title="Culling center: review, play through and cut picks (X)">Cull <span class="cnt" id="cullCount"></span></button>
+    <div class="btn-split">
+      <button class="btn primary" id="renderBtn">Render<span class="rb-what"></span></button>
+      <button class="btn" id="playRenderBtn" hidden title="Play the last render" aria-label="Play render"><svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M6 3.5v17l14-8.5z"/></svg></button>
+    </div>
+    <button class="btn icon ghost" id="settingsBtn" title="Settings (,)" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </div>
+</header>
+<div class="daystrip" id="daystrip"></div>
+<main class="layout">
+  <div class="days-bar" id="daysBar">
+    <button class="btn small ghost" id="rescanBtn" title="Scan the library folders for new, changed or moved clips (R). Files are only read, never changed."><span class="ri">↻</span> <span class="rl">Scan</span></button>
+    <button class="btn small ghost" id="longBtn" title="Long clips: trim a longer clip and add fades and a title, like a toast or a speech (L)"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M9 6a3 3 0 1 1-6 0a3 3 0 0 1 6 0z"/><path d="M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0z"/><path d="M20 4L8.12 15.88"/><path d="M14.47 14.48L20 20"/><path d="M8.12 8.12L12 12"/></svg> Long clips <span class="cnt" id="longCount"></span></button>
+    <span class="spacer"></span>
+    <div class="proxy-pill sug-pill" id="suggestPill" hidden><span class="lbl">✦ Analysing</span><span class="bar"><i></i></span><span class="num"></span></div>
+    <button class="btn small" id="draftMonth" title="Add the best suggested second of each day that has clips but no pick. Your own picks are not touched, and you can undo it (D)">Auto-pick</button>
+    <button class="btn small ghost" id="suggestBtn" title="Analyse this month's clips and mark the best second of each with ✦. Nothing is picked (runs in the background)">✦ Show suggestions</button>
+    <label class="toggle" id="sugToggle" hidden title="Show the ✦ suggested seconds (the analysis is kept either way)">
+      <input type="checkbox" id="showSug"><span class="sw"></span>✦ Suggestions</label>
+    <span class="sep" id="sugSep"></span>
+    <span class="hidden-count" id="hiddenCount"></span>
+    <label class="toggle" title="Show clips you removed from the timeline (dimmed, with a restore button)">
+      <input type="checkbox" id="showHidden"><span class="sw"></span>Show removed</label>
+  </div>
+  <div class="draft-progress" id="draftProgress" hidden>
+    <span role="status" id="draftStatus"></span>
+    <button class="btn small" id="draftCancel" title="Stop before anything is added (Esc)">Cancel</button>
+  </div>
+  <section class="days" id="days"><div class="loading-big">Scanning clips…</div></section>
+  <div class="draft-bar" id="draftBar" tabindex="-1" hidden></div>
+  <aside class="panel" id="panel">
+    <div class="pwsplit" id="pwsplit" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the side panel" title="Drag to change the panel width · double-click to reset"></div>
+    <div class="preview" id="preview">
+      <div class="preview-empty" id="previewEmpty">
+        <div class="pe-icon"></div>
+        <p><b>Tap a frame</b> to preview one second from there,<br>or <b>▶</b> to watch the whole clip.<br>Nothing is added until you press <b>+ Pick</b>.</p>
+        <p id="peAuto">Or let <b>Auto-pick</b>, above the clips, fill the days without a pick. You can undo it.</p>
+        <p class="hint">Press <kbd>?</kbd> for keyboard shortcuts</p>
+      </div>
+      <div class="preview-body" id="previewBody" hidden>
+        <div class="stage-wrap">
+          <div class="stage" id="stage">
+            <video id="video" playsinline preload="auto"></video>
+            <div class="crop-layer" id="cropLayer"><div class="crop-win" id="cropWin"><div class="grid"></div></div></div>
+            <div class="stage-msg" id="stageMsg" hidden>Preparing preview…</div>
+            <img class="label-img" id="labelGhost" alt="" hidden>
+          </div>
+        </div>
+        <div class="pinfo">
+          <span class="who" id="pWho"></span><span id="pWhen"></span><span class="badges" id="pBadges"></span>
+          <span class="spacer"></span><span class="pos" id="pPos"></span>
+        </div>
+        <div class="rail" id="rail" title="Drag the window to move the start">
+          <div class="rail-track"></div><div class="rail-seg" id="railSeg"></div><div class="rail-head" id="railHead"></div>
+        </div>
+        <div class="transport">
+          <button class="btn icon" data-nudge="-8" title="Back ¼ s (Shift+←)">−¼s</button>
+          <button class="btn icon" data-nudge="-1" title="Back 1 frame (←)">−1f</button>
+          <button class="btn icon play" id="playBtn" title="Play / pause (Space)">❚❚</button>
+          <button class="btn icon" data-nudge="1" title="Forward 1 frame (→)">+1f</button>
+          <button class="btn icon" data-nudge="8" title="Forward ¼ s (Shift+→)">+¼s</button>
+          <span class="inpoint" id="inpoint"></span>
+          <button class="btn icon" id="muteBtn" title="Mute (M)" aria-label="Mute"></button>
+        </div>
+        <div class="skim-fold" id="skimFold"><div class="skim-fold-in" id="skimFoldIn">
+        <div class="pick-actions">
+          <button class="btn primary" id="pickBtn" title="Add this second as a pick (Enter)">+ Pick this second</button>
+          <span id="moveBtns"></span>
+        </div>
+        <div class="field pickonly">
+          <label>Length</label>
+          <div class="seg-ctl" id="lenCtl">
+            <button data-frames="30">1 s</button><button data-frames="45">1.5 s</button><button data-frames="60">2 s</button>
+            <span class="custom"><input id="lenFrames" type="number" min="1" max="300" step="1"> f</span>
+          </div>
+        </div>
+        <div class="field pickonly" id="cropField">
+          <label>Crop</label>
+          <div class="crop-ctl">
+            <input type="range" id="zoom" min="1" max="3" step="0.01">
+            <span class="zoomval" id="zoomVal"></span>
+            <button class="btn small ghost" id="frameBtn" aria-haspopup="menu" aria-expanded="false" title="Center the crop, show the whole frame, or view the output only"><span id="frameBtnLabel">Framing</span> <span class="caret" aria-hidden="true">▾</span></button>
+          </div>
+        </div>
+        <div class="field actions pickonly"><span class="warn" id="pWarn"></span></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="psplit" id="psplit" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the player" title="Drag to resize the player · double-click to reset"><span class="psplit-tip" id="psplitTip" hidden></span></div>
+    <div class="picks">
+      <div class="picks-head">
+        <span class="ph-title">Picks <span id="picksCount"></span></span>
+        <span class="ph-dur" id="picksDur"></span>
+        <button class="btn small ghost" id="monthVersions" title="Restore an earlier version" aria-label="Earlier versions">History</button>
+        <input class="ph-size" id="thumbSize" type="range" min="32" max="128" step="4" value="48" title="Thumbnail size" aria-label="Pick thumbnail size">
+        <button class="btn small ghost" id="chronoBtn" title="Sort by filming time">Sort by time</button>
+      </div>
+      <ol class="pick-list" id="pickList"></ol>
+      <div class="orphans" id="orphans" hidden></div>
+    </div>
+    <div class="panel-foot" id="panelFoot" inert>
+      <button class="pf-days" id="pfDays" hidden></button>
+      <span class="spacer"></span>
+      <span class="pf-acts">
+        <button class="btn" id="pfCull" title="Culling center: review, play through and cut picks (X)">Cull</button>
+        <button class="btn" id="pfRender">Render</button>
+      </span>
+    </div>
+  </aside>
+</main>
+
+<section class="cull" id="cull" hidden>
+  <div class="cull-head">
+    <div class="cull-title">Culling center</div>
+    <div class="cull-stats" id="cullStats"></div>
+    <span class="spacer"></span>
+    <span class="cull-hint"><span class="mouse-hint">Click to play from a clip · </span><span id="draftKeys" hidden><kbd>K</kbd> keep · <kbd>S</kbd> try another · </span><kbd>Space</kbd> play/pause · <kbd>Del</kbd> cut · <kbd>⌘Z</kbd> undo<span class="mouse-hint"> · double-click to edit</span></span>
+    <label class="toggle cull-loop" title="Play each pick on a loop in the grid (silent). Off: stills"><input type="checkbox" id="cullLoop"><span class="sw"></span>Loop</label>
+    <button class="btn" id="cullFromStart" title="Play the whole month from the first pick">▶ Play month</button>
+    <button class="btn ghost" id="cullClose" title="Back to the month (Esc). Your picks are saved as they are">Back to month</button>
+  </div>
+  <div class="cull-body">
+    <div class="cull-main">
+      <div class="draft-bar" id="draftSummary" role="status" tabindex="-1" hidden></div>
+      <section class="levels" id="levels">
+        <div class="lv-head">
+          <button class="lv-toggle" id="lvToggle" title="Show / hide the audio levels"><span class="lv-caret">▸</span> Audio levels</button>
+          <span class="lv-sum" id="lvSum"></span>
+          <span class="spacer"></span>
+          <label class="lv-tgt" title="Loudness (dB RMS) that Level all aims every pick at. Defaults to the median of the picks">Target
+            <input type="number" id="lvTarget" step="0.5" min="-60" max="0"> dB</label>
+          <button class="btn small ghost" id="lvAuto" title="Use the median loudness of the picks as the target">Median</button>
+          <button class="btn small primary" id="lvLevel" title="Set every pick's gain so it lands on the target (boost at most +12 dB, peaks kept below −1 dBFS)">Level all</button>
+          <button class="btn small ghost" id="lvReset" title="Set every pick's gain back to 0 dB">Reset</button>
+        </div>
+        <div class="lv-body">
+          <div class="lv-chart" id="lvChart" title="Loudness of each pick in play order (dB RMS, −60 to 0). Orange tick: after gain. Dashed: target"></div>
+          <div class="lv-cur">
+            <span class="lv-curinfo" id="lvCur"></span>
+            <span class="spacer"></span>
+            <span class="lv-glabel">Gain</span>
+            <input type="range" id="lvGain" min="-24" max="24" step="0.5" title="Gain for this pick (− / = nudge 1 dB)">
+            <span class="lv-val" id="lvGainVal"></span>
+            <button class="btn small ghost" id="lvGainZero" title="Set this pick's gain back to 0 dB">0 dB</button>
+          </div>
+        </div>
+      </section>
+      <div class="cull-grid" id="cullGrid"></div>
+    </div>
+    <aside class="mplayer">
+      <div class="mp-stage" id="mpStage">
+        <video id="mpA" playsinline preload="auto"></video>
+        <video id="mpB" playsinline preload="auto"></video>
+        <img class="label-img" id="mpLabel" alt="" hidden>
+        <div class="mp-empty" id="mpEmpty" hidden>No picks yet</div>
+      </div>
+      <div class="mp-info" id="mpInfo"></div>
+      <div class="mp-ctl" id="draftReview" hidden>
+        <button class="btn primary small" id="draftKeep" title="Keep it and go to the next auto-pick (K)">Keep <kbd>K</kbd></button>
+        <button class="btn small" id="draftSwap" ><span>Try another</span> <kbd>S</kbd></button>
+        <button class="btn small" id="draftNext" title="Go to the next auto-pick you have not reviewed (K)">Next auto-pick <kbd>K</kbd></button>
+      </div>
+      <div class="mp-ctl">
+        <button class="btn icon" id="mpPrev" title="Previous pick (←)">◀◀</button>
+        <button class="btn primary" id="mpPlay" title="Play / pause (Space)">▶ Play from here</button>
+        <button class="btn icon" id="mpNext" title="Next pick (→)">▶▶</button>
+      </div>
+      <div class="mp-ctl">
+        <button class="btn ghost small" id="mpEdit" title="Open this pick in the editor (Enter)">Edit in editor</button>
+        <button class="btn danger small" id="mpRemove" title="Cut this pick (Delete)">✕ Cut this one</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="lc" id="lc" hidden>
+  <header class="lc-head">
+    <button class="btn ghost" id="lcBack" title="Back to the months (Esc)">← Months</button>
+    <div class="lc-h">Long clips</div>
+    <input class="lc-name" id="lcName" type="text" placeholder="Name this clip" maxlength="80" autocomplete="off" spellcheck="false">
+    <span class="spacer"></span>
+    <button class="btn small ghost" id="lcVersions" title="Restore an earlier version" aria-label="Earlier versions">History</button>
+    <span class="save-state" id="lcSave"></span>
+    <span class="lc-rstate" id="lcRState"></span>
+    <button class="btn ghost" id="lcPlayRender" hidden title="Play the rendered file">▶ Play render</button>
+    <button class="btn primary" id="lcRender" title="Render this clip at full quality (4K, like the months)">Render clip</button>
+  </header>
+  <div class="lc-body">
+    <aside class="lc-list">
+      <div class="lc-items" id="lcItems"></div>
+      <button class="btn" id="lcAdd">+ Add a clip</button>
+    </aside>
+    <div class="lc-center" id="lcCenter">
+      <div class="lc-stagewrap">
+        <div class="lc-stage" id="lcStage" title="Drag to reframe · scroll to zoom">
+          <video id="lcVideo" playsinline preload="auto"></video>
+          <img class="label-img" id="lcLabel" alt="" hidden>
+          <div class="lc-black" id="lcBlack"></div>
+          <img class="lc-timg" id="lcTitleImg" alt="" hidden>
+          <div class="stage-msg" id="lcMsg" hidden>Preparing preview…</div>
+        </div>
+      </div>
+      <div class="lc-transport">
+        <button class="btn icon" id="lcToStart" title="Go to the start (Home)">⏮</button>
+        <button class="btn icon" data-step="-30" title="Back 1 s (Shift+←)">−1s</button>
+        <button class="btn icon" data-step="-1" title="Back 1 frame (←)">−1f</button>
+        <button class="btn icon play" id="lcPlay" title="Play / pause (Space)">▶</button>
+        <button class="btn icon" data-step="1" title="Forward 1 frame (→)">+1f</button>
+        <button class="btn icon" data-step="30" title="Forward 1 s (Shift+→)">+1s</button>
+        <span class="lc-time" id="lcTime"></span>
+        <button class="btn icon" id="lcMute" title="Mute (M)" aria-label="Mute"></button>
+        <span class="spacer"></span>
+        <button class="btn small" id="lcSetIn" title="Cut off everything before the playhead (I)">Start here</button>
+        <button class="btn small" id="lcSetOut" title="Cut off everything after the playhead (O)">End here</button>
+        <button class="btn small" id="lcSetFade" title="Start fading the picture to black at the playhead (F)">Fade from here</button>
+        <button class="btn small" id="lcSetTitle" title="Bring the title in at the playhead (T)">Title here</button>
+      </div>
+      <div class="lc-tl" id="lcTl">
+        <div class="lc-tlhead">
+          <span class="lc-tlinfo" id="lcTlInfo"></span><span class="spacer"></span>
+          <div class="seg-ctl" id="lcView"><button data-view="trim" title="Show just the part you kept">Kept part</button><button data-view="all" title="Show the whole source clip">Whole clip</button></div>
+        </div>
+        <div class="lc-lanes" id="lcLanes">
+          <div class="lc-lane strip" id="lcStrip"><div class="lc-tiles" id="lcTiles"></div>
+            <div class="lc-dim l" id="lcDimL"></div><div class="lc-dim r" id="lcDimR"></div>
+            <div class="lc-trim l" id="lcTrimL" title="Drag to move the start"></div><div class="lc-trim r" id="lcTrimR" title="Drag to move the end"></div></div>
+          <div class="lc-lane" data-lane="Picture"><div class="lc-bar pic" id="lcBarPic"></div>
+            <div class="lc-bar fin" id="lcBarFin" title="Fade in from black: drag the right edge"><i class="lc-grip r"></i></div>
+            <div class="lc-bar fout" id="lcBarFout" title="Fade to black: drag to move, drag the right edge for its length"><span>fade to black</span><i class="lc-grip r"></i></div>
+            <div class="lc-bar blk" id="lcBarBlk"></div></div>
+          <div class="lc-lane" data-lane="Title"><div class="lc-bar ttl" id="lcBarTtl" title="Title: drag to move when it appears"><span></span><i class="lc-grip r"></i></div></div>
+          <div class="lc-lane" data-lane="Sound"><div class="lc-bar snd" id="lcBarSnd"></div><div class="lc-knob" id="lcKnobAin" title="Sound fade in: drag"></div><div class="lc-knob" id="lcKnobAout" title="Sound fade out: drag"></div></div>
+          <div class="lc-head-line" id="lcPlayhead"></div>
+        </div>
+      </div>
+    </div>
+    <aside class="lc-insp" id="lcInsp"></aside>
+    <div class="lc-empty" id="lcEmpty" hidden>
+      <div class="lc-empty-card">
+        <h2>Long clips</h2>
+        <p>For a clip that runs longer than a second or two, like a toast or a speech: cut off the start and the end, fade the picture in or out to black, put a title over it, and fade the sound.</p>
+        <p>The original file is never changed. A long clip renders to the same 4K format as the months.</p>
+        <button class="btn primary" id="lcAdd2">+ Add a clip</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="yr vert" id="yr" hidden>
+  <header class="lc-head">
+    <button class="btn ghost" id="yrBack" title="Back to the months (Esc)">← Months</button>
+    <div class="lc-h" id="yrTitle">Full video</div>
+    <span class="yr-sum" id="yrSum"></span>
+    <span class="spacer"></span>
+    <button class="btn small ghost" id="yrVersions" title="Restore an earlier version" aria-label="Earlier versions">History</button>
+    <span class="save-state" id="yrSave"></span>
+    <div class="seg-ctl" id="yrLayout" title="How this editor is laid out">
+      <button data-layout="vertical" title="For vertical video: a tall preview on the left, the tools on the right"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="8" height="18" rx="1.5"/><path d="M15 6h6M15 12h6M15 18h6"/></svg> Vertical</button>
+      <button data-layout="landscape" title="For landscape video: the preview on top, the tools below"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="18" height="10" rx="1.5"/><path d="M3 17h18M3 21h18"/></svg> Landscape</button>
+    </div>
+    <span class="lc-rstate" id="yrRState"></span>
+    <button class="btn ghost" id="yrPlayExport" hidden title="Play the exported file">▶ Play export</button>
+    <div class="seg-ctl" id="yrRes" title="Size of the exported video"></div>
+    <button class="btn primary" id="yrExport" title="Render any month that is out of date, join them and mix in the soundtrack">Export</button>
+  </header>
+  <div class="yr-body" id="yrBody">
+    <div class="yr-stagebox" id="yrStageBox">
+      <div class="yr-stage" id="yrStage" title="Click to play / pause">
+        <video id="yrA" playsinline preload="auto"></video>
+        <video id="yrB" playsinline preload="auto"></video>
+        <div class="yr-live" id="yrLive" hidden>
+          <video id="yrC" playsinline preload="auto"></video>
+          <img class="label-img" id="yrLabel" alt="" hidden>
+          <div class="lc-black" id="yrBlack"></div>
+          <img class="lc-timg" id="yrTitleImg" alt="" hidden>
+          <div class="stage-msg" id="yrMsg" hidden>Preparing preview…</div>
+        </div>
+        <div class="yr-slate" id="yrSlate" hidden></div>
+        <div class="yr-stale" id="yrStale" hidden></div>
+      </div>
+    </div>
+    <div class="yr-side">
+      <div class="yr-panels" id="yrPanels">
+        <section class="yr-panel" id="yrMonths"></section>
+        <section class="yr-panel" id="yrClips"><div id="yrClipsList"></div><div class="yr-ted" id="yrClipInsp" hidden></div></section>
+        <section class="yr-panel" id="yrMusic"></section>
+        <section class="yr-panel" id="yrMix"></section>
+      </div>
+      <div class="yr-transport">
+        <button class="btn icon" id="yrToStart" title="Go to the start (Home)">⏮</button>
+        <button class="btn icon" id="yrPrev" title="Previous month or clip (↑)">◀◀</button>
+        <button class="btn icon play" id="yrPlay" title="Play / pause (Space)">▶</button>
+        <button class="btn icon" id="yrNext" title="Next month or clip (↓)">▶▶</button>
+        <span class="lc-time" id="yrTime"></span>
+        <span class="yr-now" id="yrNow"></span>
+        <button class="btn icon" id="yrMute" title="Mute (M)" aria-label="Mute"></button>
+        <span class="spacer"></span>
+        <button class="btn small ghost" id="yrCal" hidden title="Put the months back in calendar order. Every clip stays behind the month it follows now.">Back to calendar order</button>
+        <label class="yr-zoom" title="Zoom the timeline">Zoom <input type="range" id="yrZoom" min="1" max="40" step="0.5" value="1"></label>
+      </div>
+      <div class="yr-tl" id="yrTl">
+        <div class="yr-labels"><span></span><span class="vid">Video</span><span class="two">Music</span></div>
+        <div class="yr-scroll" id="yrScroll">
+          <div class="yr-lanes" id="yrLanes">
+            <div class="yr-ruler" id="yrRuler"></div>
+            <div class="yr-lane vid" id="yrLaneVid"></div>
+            <div class="yr-lane mus" id="yrLaneA"></div>
+            <div class="yr-lane mus" id="yrLaneB"></div>
+            <div class="yr-over" id="yrOver" hidden title="After the end of the video: this music is not heard"></div>
+            <div class="yr-ins" id="yrIns" hidden></div>
+            <div class="lc-head-line" id="yrPlayhead"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="yr-drop" id="yrDrop" hidden><b>Drop music or a video</b><span>A video goes to Clips, used where it is on the disk. Drop it on the timeline to put it straight into the video.</span></div>
+  <input type="file" id="yrFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.aif,.aiff,.ogg,.opus" multiple hidden>
+</section>
+
+<div class="modal" id="lcAddModal" hidden>
+  <div class="modal-card lc-add-card" role="dialog" aria-label="Add a long clip">
+    <div class="mc-head"><span>Choose a clip</span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    <div class="lc-add-ctl">
+      <span>Show clips of at least</span>
+      <div class="seg-ctl" id="lcMin"><button data-min="0">any length</button><button data-min="10">10 s</button><button data-min="20">20 s</button><button data-min="40">40 s</button></div>
+      <span class="spacer"></span><span class="lc-add-n" id="lcAddN"></span>
+      <button class="btn small" id="lcAddFile" title="Choose a video anywhere on this computer, also outside the library folders. It is used where it is: nothing is copied, and the file is never changed.">A file from the disk…</button>
+    </div>
+    <div class="lc-cands" id="lcCands"></div>
+  </div>
+</div>
+
+<div class="modal" id="renderModal" hidden>
+  <div class="modal-card render-card">
+    <div class="mc-head"><span id="rmTitle">Render</span><button class="btn icon ghost" data-close>✕</button></div>
+    <div class="rm-progress" id="rmProgress"><div class="rm-bar"><i id="rmBar"></i></div><div class="rm-msg" id="rmMsg"></div></div>
+    <video id="renderVideo" controls playsinline hidden></video>
+    <div class="rm-foot" id="rmFoot"></div>
+  </div>
+</div>
+
+<div class="modal" id="versionsModal" hidden>
+  <div class="modal-card project-card" role="dialog" aria-labelledby="versionsTitle">
+    <div class="mc-head"><span id="versionsTitle"></span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    <div id="versionsList"></div>
+  </div>
+</div>
+<div class="modal" id="projectModal" hidden>
+  <div class="modal-card project-card" role="dialog" aria-labelledby="pmTitle">
+    <div class="mc-head"><span id="pmTitle"></span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    <form id="pmForm"></form>
+  </div>
+</div>
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-card settings-card" role="dialog" aria-label="Settings">
+    <div class="mc-head"><span>Settings</span><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    <div class="set-body">
+      <nav class="set-nav" id="setNav">
+        <button data-tab="library">Library folders</button>
+        <button data-tab="people">People</button>
+        <button data-tab="cameras">Cameras</button>
+        <button data-tab="timeline">Timeline</button>
+        <button data-tab="label">Label</button>
+        <button data-tab="render">Rendering</button>
+        <button data-tab="storage">Storage</button>
+        <button data-tab="prefs">Preferences</button>
+      </nav>
+      <div class="set-main" id="setMain">
+        <section class="set-sec" data-sec="library" id="setLibrary"></section>
+        <section class="set-sec" data-sec="people" id="setPeople"></section>
+        <section class="set-sec" data-sec="cameras" id="setCameras"></section>
+        <section class="set-sec" data-sec="timeline" id="setTimeline"></section>
+        <section class="set-sec" data-sec="label" id="setLabel"></section>
+        <section class="set-sec" data-sec="render" id="setRender"></section>
+        <section class="set-sec" data-sec="storage" id="setStorage"></section>
+        <section class="set-sec" data-sec="prefs">
+          <h3>Preferences</h3>
+          <p class="sec-intro">Kept in this browser only. Changes apply right away.</p>
+          <div class="set-list" id="settingsList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="helpModal" hidden>
+  <div class="modal-card help-card">
+    <div class="mc-head"><span>Keyboard shortcuts</span><button class="btn icon ghost" data-close>✕</button></div>
+    <dl class="keys">
+      <dt><kbd>Click</kbd> a frame</dt><dd>Preview one second from that frame (nothing is added yet)</dd>
+      <dt>Hover a clip's frames</dt><dd>Skim it in the preview, muted (Settings → Hover to skim). Leaving the frames goes back</dd>
+      <dt><kbd>▶</kbd> on a clip</dt><dd>Play the whole clip in the preview</dd>
+      <dt><kbd>Enter</kbd> / <kbd>P</kbd></dt><dd>Pick the previewed second (or the playhead when playing a whole clip)</dd>
+      <dt><kbd>✦</kbd> chip</dt><dd>A suggested second (hover for why). Click to preview it with its crop; then Pick</dd>
+      <dt>Click the player</dt><dd>Play / pause. Drag the bar under the player to resize it, and the panel's left edge to widen it</dd>
+      <dt>Keep scrolling up</dt><dd>Bring the top bar back from anywhere in the month. Cull and Render are also at the foot of the side panel</dd>
+      <dt>Click a clip's time</dt><dd>Change its date, time or who filmed it (only in the app; the file is never changed). ✎ = set by you, DATE? = the file has no capture date</dd>
+      <dt><kbd>⌘</kbd>-click a clip</dt><dd>Select it (or tick the box left of it). <kbd>⇧</kbd>-click selects a range, "Select day" a whole day. Then remove, restore, set the day, shift the time or set the person for all of them</dd>
+      <dt><kbd>N</kbd> / <kbd>⇧</kbd>+<kbd>N</kbd></dt><dd>Jump to the next / previous day that has footage but no pick (cues its first clip, or its ✦ suggestion)</dd>
+      <dt><kbd>Z</kbd></dt><dd>Zoom the clip: detailed contact sheet</dd>
+      <dt><kbd>D</kbd></dt><dd>Auto-pick a second for each day without one, then review them in Cull. Esc stops the search</dd>
+      <dt><kbd>X</kbd></dt><dd>Open the culling center</dd>
+      <dt><kbd>L</kbd></dt><dd>Open the long clips editor (trim, fades, title)</dd>
+      <dt><kbd>Y</kbd></dt><dd>Open the full video (join the months, add music, export)</dd>
+      <dt><kbd>R</kbd></dt><dd>Scan the library folders for new clips</dd>
+      <dt><kbd>Space</kbd></dt><dd>Play / pause the preview</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move start by 1 frame (whole clip: step 1 frame)</dd>
+      <dt><kbd>⇧</kbd>+<kbd>←</kbd> <kbd>→</kbd></dt><dd>Move start by ¼ second</dd>
+      <dt><kbd>⌥</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Slide the crop left / right / up / down</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Zoom crop out / in</dd>
+      <dt><kbd>C</kbd></dt><dd>Center the crop</dd>
+      <dt><kbd>W</kbd></dt><dd>Whole frame (fit) instead of a crop</dd>
+      <dt><kbd>O</kbd></dt><dd>Toggle output-only view</dd>
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Length 1 s / 2 s / 1.5 s</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next pick</dd>
+      <dt><kbd>F</kbd></dt><dd>Scroll to the selected clip</dd>
+      <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
+      <dt><kbd>Delete</kbd></dt><dd>Remove the selected pick</dd>
+      <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>Undo / redo</dd>
+      <dt><kbd>,</kbd></dt><dd>Settings</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close / clear the clip selection / deselect</dd>
+    </dl>
+    <div class="keys-h">Culling center</div>
+    <dl class="keys">
+      <dt><kbd>Space</kbd></dt><dd>Play / pause the month player</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between picks</dd>
+      <dt><kbd>K</kbd> / <kbd>S</kbd></dt><dd>Keep the auto-pick and go to the next / try another suggestion for that day</dd>
+      <dt><kbd>Delete</kbd> / <kbd>X</kbd></dt><dd>Cut the current pick</dd>
+      <dt><kbd>Enter</kbd> / <kbd>E</kbd></dt><dd>Open the current pick in the editor</dd>
+      <dt><kbd>−</kbd> / <kbd>=</kbd></dt><dd>Current pick's audio gain down / up 1 dB</dd>
+      <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
+    </dl>
+    <div class="keys-h">Long clips</div>
+    <dl class="keys">
+      <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step 1 frame (<kbd>⇧</kbd>: 1 second)</dd>
+      <dt><kbd>I</kbd> / <kbd>O</kbd></dt><dd>Start / end the clip at the playhead</dd>
+      <dt><kbd>F</kbd></dt><dd>Fade the picture to black from the playhead</dd>
+      <dt><kbd>T</kbd></dt><dd>Bring the title in at the playhead</dd>
+      <dt><kbd>Home</kbd></dt><dd>Go to the start</dd>
+      <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>Undo / redo</dd>
+    </dl>
+    <div class="keys-h">Full video</div>
+    <dl class="keys">
+      <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step 1 second (<kbd>⇧</kbd>: 10 seconds, <kbd>⌥</kbd>: 1 frame)</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next month or clip</dd>
+      <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Move the selected month or clip earlier / later (or drag it on the Video lane)</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Open the selected month (at the pick the playhead is on) or the selected clip's close-up</dd>
+      <dt><kbd>I</kbd> / <kbd>O</kbd></dt><dd>Start / end the selected clip or music track at the playhead</dd>
+      <dt><kbd>S</kbd> or <kbd>⌘B</kbd></dt><dd>Cut the selected clip in two at the playhead</dd>
+      <dt><kbd>Delete</kbd></dt><dd>Take the selected month, clip or music track out</dd>
+      <dt><kbd>Home</kbd> / <kbd>End</kbd></dt><dd>Go to the start / end</dd>
+      <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
+      <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>Undo / redo</dd>
+    </dl>
+  </div>
+</div>
+<div class="selbar" id="selBar" hidden role="toolbar" aria-label="Selected clips">
+  <span class="sb-count" id="sbCount"></span>
+  <button class="btn small" id="sbRemove" title="Remove the selected clips from the timeline (files are kept; ⌘Z undoes)">Remove</button>
+  <button class="btn small" id="sbRestore" title="Put the selected removed clips back on the timeline">Restore</button>
+  <span class="sb-sep"></span>
+  <button class="btn small" id="sbDay" title="Give every selected clip the same day; each keeps its own time">Set day…</button>
+  <button class="btn small" id="sbShift" title="Move the selected clips earlier or later by hours and minutes">Shift time…</button>
+  <button class="btn small" id="sbWho" title="Set who filmed the selected clips">Set person…</button>
+  <button class="btn small ghost" id="sbReset" title="Clear the dates and times you set: use what the files say">Reset date</button>
+  <span class="sb-sep"></span>
+  <button class="btn small ghost icon" id="sbClear" title="Clear the selection (Esc)" aria-label="Clear selection">✕</button>
+</div>
+<div class="ov-pop" id="ovPop" hidden role="dialog"></div>
+<div id="monthConflict" role="alert" hidden>
+  <div><strong>This month was changed in another tab.</strong><br>
+    Saving has stopped. Loading the latest version will drop this tab’s unsaved changes.</div>
+  <button class="btn primary" id="loadLatest">Load latest version</button>
+</div>
+<div id="editorConflicts">
+  <div id="longConflict" role="alert" hidden>
+    <div><strong>Long clips changed in another tab.</strong><br>
+      Saving stopped. Loading the latest version drops this tab’s unsaved long clip changes.</div>
+    <button class="btn primary">Load latest version</button>
+  </div>
+  <div id="yearConflict" role="alert" hidden>
+    <div><strong>The full video changed in another tab.</strong><br>
+      Saving stopped. Loading the latest version drops this tab’s unsaved timeline and music changes.</div>
+    <button class="btn primary">Load latest version</button>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<div class="sug-pop" id="sugPop" hidden></div>
+<div class="proj-menu frame-menu" id="frameMenu" role="menu" hidden>
+  <button type="button" role="menuitem" id="centerBtn" title="Put the crop back in the middle of the picture"><span class="pm-check" aria-hidden="true"></span><span class="pm-name">Center the crop</span><kbd>C</kbd></button>
+  <button type="button" role="menuitemcheckbox" aria-checked="false" id="fitBtn" title="Show the whole frame, scaled to fit inside the video, instead of cropping it"><span class="pm-check" aria-hidden="true"></span><span class="pm-name">Whole frame</span><kbd>W</kbd></button>
+  <button type="button" role="menuitemcheckbox" aria-checked="false" id="smoothBtn" hidden title="Make up the frames this Live Photo skipped when it is rendered. Switch off if the result looks wrong"><span class="pm-check" aria-hidden="true"></span><span class="pm-name">Smooth Live Photo</span></button>
+  <button type="button" role="menuitemcheckbox" aria-checked="false" id="frameMode" title="Hide the part of the picture outside the crop, instead of dimming it"><span class="pm-check" aria-hidden="true"></span><span class="pm-name">Output only</span><kbd>O</kbd></button>
+</div>
+<script src="/static/app.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/edits.js"></script>
+<script src="/static/months.js"></script>
+<script src="/static/library.js"></script>
+<script src="/static/picks.js"></script>
+<script src="/static/preview.js"></script>
+<script src="/static/cull.js"></script>
+<script src="/static/levels.js"></script>
+<script src="/static/render.js"></script>
+<script src="/static/suggestions.js"></script>
+<script src="/static/drafts.js"></script>
+<script src="/static/projects.js"></script>
+<script src="/static/versions.js"></script>
+<script src="/static/clipedit.js"></script>
+<script src="/static/yearedit.js"></script>
+</body>
+</html>

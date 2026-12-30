@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Built by app/run.sh from app/swift/osadav.swift
+app/bin/
+
+# Footage, music and finished videos do not belong in the repository
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.mp3
+*.m4a
+*.wav
+
+# Development checks
+node_modules/
+.ruff_cache/
+.claude/launch.json

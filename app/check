@@ -1,0 +1,35 @@
+#!/bin/zsh
+# Regression tests:  app/check            everything (about four minutes with Chrome, 3 min 33 s measured)
+#                    app/check lint       Ruff, ESLint and TypeScript (optional)
+#                    app/check fast       the quick subset (seconds)
+#                    app/check month -v   one suite, with every test listed (--list names them)
+# Runs against synthetic clips in a temporary folder; never touches the real edits, library, renders or footage.
+set -e
+APP="${0:A:h}"
+source "$APP/common.zsh"
+osad_python
+cd "$APP"
+if [[ "$1" == lint ]]; then
+  result=0
+  if "$PY" -c 'import ruff' 2>/dev/null; then
+    echo "Ruff"
+    "$PY" -m ruff check osad tests || result=1
+  else
+    echo "Ruff SKIPPED. From the repository root run .venv/bin/python -m pip install -e '.[lint]'"
+  fi
+  if whence -p node >/dev/null && [[ -x node_modules/.bin/eslint && -d node_modules/globals && -d node_modules/@eslint/js ]]; then
+    echo "ESLint"
+    node lint.mjs || result=1
+  else
+    echo "ESLint SKIPPED. Install Node and run npm ci --prefix app"
+  fi
+  if whence -p node >/dev/null && [[ -x node_modules/.bin/tsc ]]; then
+    echo "TypeScript checkJs"
+    node_modules/.bin/tsc -p jsconfig.json || result=1
+  else
+    echo "TypeScript SKIPPED. Install Node and run npm ci --prefix app"
+  fi
+  exit $result
+fi
+osad_build_helper
+exec "$PY" -m tests.run "$@"
