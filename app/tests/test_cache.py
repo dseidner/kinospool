@@ -152,6 +152,10 @@ class Cache(B.Case):
         self.assertEqual(R.segment_key(p, "Jan", live, B.PROJ.fmt), k, "the setting is off")
         self.assertNotEqual(R.segment_key(p, "Jan", live, on), k)
         self.assertEqual(R.segment_key({**p, "smooth": "off"}, "Jan", live, on), k, "a pick that opted out is the cut it was before")
+        wide = dataclasses.replace(live, stored_w=live.stored_h, stored_h=live.stored_w)
+        self.assertGreater(live.stored_h, live.stored_w)
+        self.assertNotEqual(R.segment_key(p, "Jan", live, on), R.segment_key(p, "Jan", wide, on),
+                            "a smoothed cut of tall frames is not one from when its made-up frames were dark")
         mk = R.month_key(B.PROJ, picks)
         self.assertEqual(R.month_key(B.PROJ, [{**q, "id": "z"} for q in picks]), mk)
         self.assertNotEqual(R.month_key(B.PROJ, picks[::-1]), mk, "order is part of the month")

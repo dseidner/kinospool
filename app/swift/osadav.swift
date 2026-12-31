@@ -206,6 +206,9 @@ final class Smoother {
     let proc = VTFrameProcessor()
     let srcPool: CVPixelBufferPool, dstPool: CVPixelBufferPool, outPool: CVPixelBufferPool
     var toRGB: VTPixelTransferSession?, toYUV: VTPixelTransferSession?
+    // The converter returns frames taller than wide much too dark (seen on macOS 27.3), as an iPhone's front camera
+    // stores them. They go through it lying on their side: sidePool holds them so, cw and ccw turn them there and back.
+    var sidePool: CVPixelBufferPool?, cw: VTPixelRotationSession?, ccw: VTPixelRotationSession?
 
     static func pool(_ attrs: [String: Any], _ w: Int, _ h: Int) -> CVPixelBufferPool {
         var a = attrs, p: CVPixelBufferPool?
@@ -217,19 +220,47 @@ final class Smoother {
     }
     /// nil when this Mac has no frame-rate converter for this size.
     init?(w: Int, h: Int) throws {
+        let cw = max(w, h), ch = min(w, h)   // the size the converter works at
         guard VTFrameRateConversionConfiguration.isSupported,
-              let cfg = VTFrameRateConversionConfiguration(frameWidth: w, frameHeight: h, usePrecomputedFlow: false,
+              let cfg = VTFrameRateConversionConfiguration(frameWidth: cw, frameHeight: ch, usePrecomputedFlow: false,
                   qualityPrioritization: .quality, revision: VTFrameRateConversionConfiguration.defaultRevision) else { return nil }
         self.w = w; self.h = h
-        srcPool = Self.pool(cfg.sourcePixelBufferAttributes, w, h)
-        dstPool = Self.pool(cfg.destinationPixelBufferAttributes, w, h)
-        outPool = Self.pool([kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]], w, h)
+        srcPool = Self.pool(cfg.sourcePixelBufferAttributes, cw, ch)
+        dstPool = Self.pool(cfg.destinationPixelBufferAttributes, cw, ch)
+        let nv12: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                   kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+        outPool = Self.pool(nv12, w, h)
+        if h > w {
+            sidePool = Self.pool(nv12, cw, ch)
+            self.cw = Self.rotation(kVTRotation_CW90)
+            ccw = Self.rotation(kVTRotation_CCW90)
+        }
         VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &toRGB)
         VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &toYUV)
         try proc.startSession(configuration: cfg)
     }
     deinit { proc.endSession() }
+
+    static func rotation(_ angle: CFString) -> VTPixelRotationSession {
+        var s: VTPixelRotationSession?
+        VTPixelRotationSessionCreate(nil, &s)
+        guard let s, VTSessionSetProperty(s, key: kVTPixelRotationPropertyKey_Rotation, value: angle) == 0 else { fail("cannot turn frames") }
+        return s
+    }
+    func turned(_ pb: CVPixelBuffer, _ session: VTPixelRotationSession, _ p: CVPixelBufferPool) -> CVPixelBuffer {
+        let b = buffer(p), st = VTPixelRotationSessionRotateImage(session, pb, b)
+        if st != 0 { fail("VTPixelRotation failed \(st)") }
+        return b
+    }
+    /// A frame as the converter takes it, and the converter's picture as an upright NV12 frame.
+    func forConverter(_ pb: CVPixelBuffer) -> CVPixelBuffer {
+        guard let sidePool, let cw else { return converted(pb, toRGB, srcPool) }
+        return converted(turned(pb, cw, sidePool), toRGB, srcPool)
+    }
+    func fromConverter(_ pb: CVPixelBuffer) -> CVPixelBuffer {
+        guard let sidePool, let ccw else { return converted(pb, toYUV, outPool) }
+        return turned(converted(pb, toYUV, sidePool), ccw, outPool)
+    }
 
     func buffer(_ p: CVPixelBufferPool) -> CVPixelBuffer {
         var b: CVPixelBuffer?
@@ -251,15 +282,15 @@ final class Smoother {
     func between(_ a: CVPixelBuffer, _ ta: Double, _ b: CVPixelBuffer, _ tb: Double, phase: Double) async throws -> CVPixelBuffer {
         func tm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 90000) }
         let dst = buffer(dstPool)
-        guard let fa = VTFrameProcessorFrame(buffer: converted(a, toRGB, srcPool), presentationTimeStamp: tm(ta)),
-              let fb = VTFrameProcessorFrame(buffer: converted(b, toRGB, srcPool), presentationTimeStamp: tm(tb)),
+        guard let fa = VTFrameProcessorFrame(buffer: forConverter(a), presentationTimeStamp: tm(ta)),
+              let fb = VTFrameProcessorFrame(buffer: forConverter(b), presentationTimeStamp: tm(tb)),
               let fd = VTFrameProcessorFrame(buffer: dst, presentationTimeStamp: tm(ta + phase * (tb - ta))),
               let par = VTFrameRateConversionParameters(sourceFrame: fa, nextFrame: fb, opticalFlow: nil, interpolationPhase: [Float(phase)],
                                                         submissionMode: .random, destinationFrames: [fd]) else { fail("bad frame-rate conversion parameters") }
         // the completion handler, not `try await process(parameters:)`: that name also returns a sequence that does nothing until it is read
         let err: Error? = await withCheckedContinuation { c in proc.process(parameters: par) { _, e in c.resume(returning: e) } }
         if let err { throw err }
-        return converted(dst, toYUV, outPool)
+        return fromConverter(dst)
     }
 }
 

@@ -27,7 +27,7 @@ from . import config as C
 from . import edits as E
 from .library import get_clip
 from .media import (OVERLAY_TO_YUV, _save_png, _scaled, decoded_size, font_id, frame_graph, is_fit, is_smooth, label_overlay,
-                    load_font, osadav_cmd, raw_input_args, run_pipe, upright_chain)
+                    load_font, osadav_cmd, raw_input_args, run_pipe, smooth_version, upright_chain)
 from .render import cutting, framing_key, label_key, probe_frames, render_version, vcodec
 
 MAX_FRAMES = C.FPS * 60 * 20        # 20 minutes
@@ -212,7 +212,7 @@ def render_key(lc: dict, clip, fmt) -> str:
     if clip.audio_index is None:
         d.pop("gain", None)
     if is_smooth(lc, clip, fmt):
-        d["smooth"] = 1
+        d["smooth"] = smooth_version(clip)
     blob = json.dumps({"v": "lc2-" + render_version(fmt.quality), "mtime": clip.mtime, **d}, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:20]
 

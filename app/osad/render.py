@@ -14,7 +14,7 @@ from . import edits as E
 from . import project as P
 from .library import get_clip, split_picks
 from .media import (OVERLAY_TO_YUV, decoded_size, frame_graph, is_fit, is_smooth, label_overlay, label_style_key, osadav_cmd,
-                    raw_input_args, run_pipe, upright_chain)
+                    raw_input_args, run_pipe, smooth_version, upright_chain)
 
 RENDER_BASE = "r5-vt"
 JOBS = min(8, os.cpu_count() or 4)   # cuts made at once
@@ -64,7 +64,7 @@ def segment_key(pick: dict, label: str, clip, fmt) -> str:
     if clip.audio_index is not None and pick_gain(pick):
         d["gain"] = pick_gain(pick)
     if is_smooth(pick, clip, fmt):   # only then: the setting re-cuts nothing but the Live Photos it applies to
-        d["smooth"] = 1
+        d["smooth"] = smooth_version(clip)
     blob = json.dumps(d, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:20]
 

@@ -126,6 +126,13 @@ class T1Render(B.Case):
             self.skipTest("this Mac has no frame-rate converter")
         self.assertIn("made 8 of 12 frames (shift 0 ms)", said)
         self.assertEqual([a == b for a, b in zip(smooth, plain)], [k % 3 == 0 for k in range(n)])
+        # macOS's converter darkens frames taller than wide, as an iPhone's front camera stores them, and this clip's are:
+        # by 50 or so. Within 15 is right: this test picture comes out up to 9 brighter from a wide clip too.
+        self.assertGreater(c.stored_h, c.stored_w)
+        luma = [sum(f[:c.stored_w * c.stored_h:97]) / len(f[:c.stored_w * c.stored_h:97]) for f in smooth]
+        real = [luma[k] for k in range(0, n, 3)]
+        for k, y in enumerate(luma):
+            self.assertTrue(min(real) - 15 < y < max(real) + 15, f"made-up frame {k} is as bright as the real ones: {luma}")
         p = B.pick("vfr_g.mov", 12, frames=n)
         with patch.object(R, "get_clip", return_value=dataclasses.replace(c, live=True)):
             cuts = [R.render_segment(p, "", f) for f in (B.PROJ.fmt, B.fmt(smooth_live=True))]

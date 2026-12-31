@@ -90,6 +90,12 @@ def is_smooth(item: dict, clip: Clip, fmt) -> bool:
     return bool(fmt.smooth_live and clip.live and item.get("smooth") != "off")
 
 
+def smooth_version(clip: Clip) -> int:
+    """What a smoothed cut of this clip is cached under. 2 for frames stored taller than wide (an iPhone's front
+    camera): the made-up ones used to come out dark, so the cuts made then must not be used again."""
+    return 2 if clip.stored_h > clip.stored_w else 1
+
+
 def _even_half_up(x: float) -> int:
     """The nearest even number, a tie going up: the one rounding rule fit_rect uses, the same in Python and JavaScript
     (round() and Math.round() disagree on ties)."""
@@ -385,7 +391,7 @@ def ensure_loop(clip: Clip, in_frame: int, frames: int, zoom: float = 1.0, smoot
     f0 = min(f0, max(0, int(round(clip.duration * C.FPS)) - 1))
     h = C.LOOP_H * (2 if zoom > 1.25 else 1)
     smooth = smooth and clip.live
-    out = C.LOOP_DIR / f"{clip.cache_stem}.f{f0}n{n}h{h}{'s' if smooth else ''}.mp4"
+    out = C.LOOP_DIR / f"{clip.cache_stem}.f{f0}n{n}h{h}{('s', 's2')[smooth_version(clip) - 1] if smooth else ''}.mp4"
     if out.exists():
         return out
     tmp = C.TMP_DIR / f"{out.name}.{threading.get_ident()}.tmp.mp4"
